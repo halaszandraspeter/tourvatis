@@ -43,6 +43,13 @@
       "when": 1797255528337,
       "tag": "0005_conscious_mauler",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797257663760,
+      "tag": "0006_rapid_wendell_vaughn",
+      "breakpoints": true
     }
   ]
 }

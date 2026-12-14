@@ -310,6 +310,14 @@ export const routeCache = pgTable("route_cache", {
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Google Weather answers per (rounded) location, kept briefly to save API calls. */
+export const weatherCache = pgTable("weather_cache", {
+  key: text().primaryKey(),
+  /** JSON: WeatherSlot[] */
+  data: text().notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const changeLog = pgTable("change_log", {
   id: uuid().primaryKey().defaultRandom(),
   at: timestamp({ withTimezone: true }).notNull().defaultNow(),

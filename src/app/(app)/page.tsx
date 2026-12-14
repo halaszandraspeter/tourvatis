@@ -3,6 +3,7 @@ import { ArrowRight, Car, CheckCircle2, Circle, ExternalLink, Package, Phone } f
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
+import { VenueWeather } from "@/components/weather";
 import { buttonVariants } from "@/components/ui/button";
 import { mapsLink } from "@/lib/google";
 import { getSettings } from "@/lib/settings";
@@ -159,6 +160,8 @@ export default async function MyDayPage() {
               {nextEvent.event.endMode === "continue" && <span className="text-muted-foreground"> (tovább megyünk, a cucc az autókban marad)</span>}
             </div>
           )}
+
+          <VenueWeather venue={venue} steps={nextEvent.timeline.steps} />
 
           {venue && (
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">

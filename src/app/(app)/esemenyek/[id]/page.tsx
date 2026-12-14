@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { AddressInput } from "@/components/address-input";
 import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { VenueWeather } from "@/components/weather";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -99,6 +100,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <div className="text-muted-foreground">Nincs helyszín megadva.</div>
         )}
         {event.notes && <div className="whitespace-pre-line">{event.notes}</div>}
+        <VenueWeather venue={venue} steps={timeline.steps} className="border-t pt-2" />
         {(start.mode !== "practice_room" || next.length > 0) && (
           <div className="flex flex-col gap-1 border-t pt-2" data-testid="chain">
             {start.mode === "previous_event" && previous && (

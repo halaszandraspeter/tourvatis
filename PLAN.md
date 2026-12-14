@@ -153,3 +153,4 @@ Personal accounts, calendar export (.ics), packing checklist ticking, car capaci
 ## Open points
 - Assumption: all active members attend by default, toggled per event. Crew are added per event.
 - Infra: set up by you, with guidance. Code uses `.env.local` placeholders until the keys exist.
+10. ✅ Weather at the venue (Google Weather API): hourly within 48 h, daily up to 10 days, on Napom and the event page
