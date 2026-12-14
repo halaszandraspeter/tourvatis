@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, gte } from "drizzle-orm";
+import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
@@ -22,11 +22,30 @@ const PersonForm = z.object({
   ...addressShape,
 });
 
+/**
+ * An address typed by hand (not picked from the suggestions) has no coordinates. If someone
+ * else already has exactly the same address with coordinates (e.g. a partner living with a band
+ * member), reuse them, so pickups and drive times work without re-picking it.
+ */
+async function coordsFromSameAddress(address: string) {
+  const [match] = await db
+    .select({ lat: schema.person.lat, lng: schema.person.lng })
+    .from(schema.person)
+    .where(and(sql`lower(trim(${schema.person.address})) = lower(trim(${address}))`, isNotNull(schema.person.lat), isNotNull(schema.person.lng)))
+    .limit(1);
+  return match ?? null;
+}
+
 export async function savePerson(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   await requireAuth();
   const parsed = parseForm(PersonForm, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { id, address, lat, lng, ...rest } = parsed.data;
+  const { id, address, ...rest } = parsed.data;
+  let { lat, lng } = parsed.data;
+  if (address && (lat == null || lng == null)) {
+    const same = await coordsFromSameAddress(address);
+    if (same) ({ lat, lng } = same);
+  }
   const values = { ...rest, address, lat, lng };
 
   if (id) {
