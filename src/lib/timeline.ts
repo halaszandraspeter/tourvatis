@@ -28,12 +28,14 @@ export type EventInput = {
   endMode: "return" | "continue";
   preloadStart: Date | null;
   preloadDurationMin: number | null;
+  /** Not the practice room → the gear is already in the cars, nothing to pack. */
+  startMode?: "practice_room" | "previous_event" | "custom";
 };
 
 /** Computed drive times (minutes, without buffer). Absent → the step's own estimate is used. */
 export type DriveTimes = { out?: number | null; back?: number | null };
 
-export type SkipReason = "manual" | "preload" | "continue";
+export type SkipReason = "manual" | "preload" | "continue" | "chained";
 
 export type ComputedStep = StepInput & {
   start: Date | null;
@@ -69,6 +71,7 @@ export function isDrive(kind: StepKind) {
 function skipReason(step: StepInput, event: EventInput): SkipReason | null {
   if (step.skipped) return "manual";
   if (step.kind === "load" && event.preloadStart) return "preload";
+  if (step.kind === "load" && event.startMode && event.startMode !== "practice_room") return "chained";
   if ((step.kind === "drive_back" || step.kind === "unload") && event.endMode === "continue") return "continue";
   return null;
 }

@@ -41,6 +41,13 @@ export const skipReasonLabel = {
   manual: "kihagyva",
   preload: "előző nap bepakolva",
   continue: "tovább megyünk",
+  chained: "a cucc már az autókban",
+} as const;
+
+export const startModeLabel = {
+  practice_room: "Próbaterem",
+  previous_event: "Az előző esemény helyszíne",
+  custom: "Egyéni cím (pl. szállás)",
 } as const;
 
 /** Default steps for a new template. Drive durations are estimates until computed from the map. */

@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const personRole = pgEnum("person_role", ["member", "crew"]);
@@ -27,6 +28,8 @@ export const stepKind = pgEnum("step_kind", [
   "custom",
 ]);
 export const endMode = pgEnum("end_mode", ["return", "continue"]);
+/** Where the day starts: the practice room, the previous event's venue (chained gigs) or a custom address (hotel). */
+export const startMode = pgEnum("start_mode", ["practice_room", "previous_event", "custom"]);
 export const leg = pgEnum("leg", ["out", "back"]);
 /**
  * Where a passenger gets in (outbound) / out (return):
@@ -149,6 +152,13 @@ export const event = pgTable("event", {
   /** The anchor of the whole timeline. */
   showStart: timestamp("show_start", { withTimezone: true }).notNull(),
   endMode: endMode("end_mode").notNull().default("return"),
+  startMode: startMode("start_mode").notNull().default("practice_room"),
+  /** Chained gigs: the event this one continues from. */
+  previousEventId: uuid("previous_event_id").references((): AnyPgColumn => event.id, { onDelete: "set null" }),
+  /** startMode = custom: e.g. the hotel. */
+  startAddress: text("start_address"),
+  startLat: doublePrecision("start_lat"),
+  startLng: doublePrecision("start_lng"),
   /** Optional packing at the practice room on an earlier day. */
   preloadStart: timestamp("preload_start", { withTimezone: true }),
   preloadDurationMin: integer("preload_duration_min"),
@@ -327,3 +337,4 @@ export type BundleMove = typeof bundleMove.$inferSelect;
 export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];
+export type StartMode = (typeof startMode.enumValues)[number];

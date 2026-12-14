@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { Leg, SeatStop } from "@/db/schema";
 import { outboundPlans, scheduleCar, type CarSchedule, type PersonPlan, type PlanCar } from "./carplan";
 import { leaveAt, personalTarget } from "./personal";
-import { loadPlanCars } from "./recompute";
+import { loadPlanCars, startPoint } from "./recompute";
 import { getSettings } from "./settings";
 import { computeTimeline } from "./timeline";
 import { locationNamer, projectedLocations } from "./gear-server";
@@ -34,6 +34,8 @@ export type Board = {
   broughtBy: { bundleId: string; name: string; personName: string }[];
   /** Move instructions for packing (outbound only). */
   instructions: string[];
+  /** Where the outbound trip starts ("próbaterem", previous venue, hotel). */
+  startLabel: string;
   availableCars: { carId: string; plate: string; ownerName: string }[];
 };
 
@@ -66,6 +68,23 @@ export async function loadEvent(id: string) {
     locationNamer(),
   ]);
   const timeline = computeTimeline(row.event, steps, { out: row.event.driveOutMin, back: row.event.driveBackMin });
+  const [start, previous, next] = await Promise.all([
+    startPoint(row.event, settings),
+    row.event.previousEventId
+      ? db
+          .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
+          .from(schema.event)
+          .where(eq(schema.event.id, row.event.previousEventId))
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    db
+      .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
+      .from(schema.event)
+      .where(eq(schema.event.previousEventId, id))
+      .orderBy(asc(schema.event.showStart)),
+  ]);
+  /** Where the outbound trip starts, for display ("próbaterem", a venue name, a hotel address). */
+  const startLabel = start.mode === "practice_room" ? "próbaterem" : start.label;
 
   const byPerson = new Map(attendeeRows.map((a) => [a.person.id, a]));
   const nameOf = (pid: string) => byPerson.get(pid)?.person.name ?? "?";
@@ -159,6 +178,7 @@ export async function loadEvent(id: string) {
         .map((b) => ({ bundleId: b.id, name: b.name, where: leg === "out" ? nameLoc(projected.locs.get(b.id) ?? null) : undefined })),
       broughtBy: leg === "out" ? broughtBy : [],
       instructions,
+      startLabel,
       availableCars: allCars
         .filter((c) => !usedCarIds.has(c.car.id))
         .map((c) => ({ carId: c.car.id, plate: c.car.plate, ownerName: c.ownerName })),
@@ -189,7 +209,7 @@ export async function loadEvent(id: string) {
     };
   });
 
-  return { ...row, steps, timeline, attendees, settings, boards };
+  return { ...row, steps, timeline, attendees, settings, boards, start, startLabel, previous, next };
 }
 
 export type LoadedEvent = NonNullable<Awaited<ReturnType<typeof loadEvent>>>;

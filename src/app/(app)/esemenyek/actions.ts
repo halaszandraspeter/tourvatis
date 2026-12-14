@@ -6,10 +6,10 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { addressShape, checkbox, optText, parseForm } from "@/lib/form-data";
+import { addressShape, checkbox, isUuid, optText, parseForm } from "@/lib/form-data";
 import { travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
-import { mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
+import { copyBoardFromEvent, mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
 import { logChange, requireAuth } from "@/lib/session";
 import { formatDateTime, formatTime, parseLocalDateTime, resolveNearTime } from "@/lib/time";
 
@@ -25,6 +25,26 @@ const localDateTime = (msg: string) =>
 
 const optUuid = z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable());
 
+// ---------- chaining ----------
+
+/**
+ * Validate a "continue from" link and make the previous event end with "continue"
+ * (no drive home / unloading: the gear stays in the cars). Returns an error text or null.
+ */
+async function linkPrevious(previousEventId: string, eventId: string | null, showStart: Date): Promise<string | null> {
+  if (previousEventId === eventId) return "Egy esemény nem folytathatja önmagát";
+  const [prev] = await db.select().from(schema.event).where(eq(schema.event.id, previousEventId));
+  if (!prev) return "Az előző esemény nem létezik";
+  if (prev.showStart.getTime() >= showStart.getTime()) return "Az előző eseménynek korábban kell lennie";
+  if (prev.endMode !== "continue") {
+    await db.update(schema.event).set({ endMode: "continue" }).where(eq(schema.event.id, prev.id));
+    await recomputeEvent(prev.id);
+    await logChange("event", prev.id, `${prev.title}: tovább megyünk (folytatás a következő eseménnyel)`);
+    revalidatePath(`/esemenyek/${prev.id}`);
+  }
+  return null;
+}
+
 // ---------- create ----------
 
 const CreateEvent = z.object({
@@ -32,13 +52,18 @@ const CreateEvent = z.object({
   venueId: optUuid,
   templateId: z.uuid("Válassz sablont"),
   showStart: localDateTime("Add meg a koncert kezdését"),
+  previousEventId: optUuid.optional(),
 });
 
 export async function createEvent(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   await requireAuth();
   const parsed = parseForm(CreateEvent, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { title, venueId, templateId, showStart } = parsed.data;
+  const { title, venueId, templateId, showStart, previousEventId } = parsed.data;
+  if (previousEventId) {
+    const err = await linkPrevious(previousEventId, null, showStart);
+    if (err) return { error: err };
+  }
 
   const [template] = await db.select().from(schema.template).where(eq(schema.template.id, templateId));
   if (!template) return { error: "A sablon nem létezik" };
@@ -57,7 +82,14 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
 
   const [ev] = await db
     .insert(schema.event)
-    .values({ title: name, venueId, templateId, showStart, endMode: template.endMode })
+    .values({
+      title: name,
+      venueId,
+      templateId,
+      showStart,
+      endMode: template.endMode,
+      ...(previousEventId ? { startMode: "previous_event" as const, previousEventId } : {}),
+    })
     .returning({ id: schema.event.id });
   if (tSteps.length) {
     await db.insert(schema.eventStep).values(
@@ -72,6 +104,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
     );
   }
   await addDefaultAttendees(ev.id);
+  if (previousEventId) await copyBoardFromEvent(previousEventId, ev.id);
   await recomputeEvent(ev.id);
   await logChange("event", ev.id, `Új esemény: ${name}, ${formatDateTime(showStart)}`);
   revalidatePath("/esemenyek");
@@ -87,6 +120,10 @@ const UpdateEvent = z
     venueId: optUuid,
     showStart: localDateTime("Add meg a koncert kezdését"),
     endMode: z.enum(["return", "continue"]),
+    startMode: z.enum(["practice_room", "previous_event", "custom"]).catch("practice_room"),
+    previousEventId: optUuid.catch(null),
+    /** custom start point (the AddressInput posts address / lat / lng) */
+    ...addressShape,
     preload: checkbox,
     preloadStart: z.string().catch(""),
     preloadDurationMin: z.coerce.number().int().min(0).max(600).catch(45),
@@ -101,12 +138,26 @@ const UpdateEvent = z
         return z.NEVER;
       }
     }
+    if (v.startMode === "previous_event" && !v.previousEventId) {
+      ctx.addIssue({ code: "custom", message: "Válaszd ki az előző eseményt" });
+      return z.NEVER;
+    }
+    if (v.startMode === "custom" && !v.address) {
+      ctx.addIssue({ code: "custom", message: "Add meg az indulási címet" });
+      return z.NEVER;
+    }
+    const custom = v.startMode === "custom";
     return {
       id: v.id,
       title: v.title,
       venueId: v.venueId,
       showStart: v.showStart,
       endMode: v.endMode,
+      startMode: v.startMode,
+      previousEventId: v.startMode === "previous_event" ? v.previousEventId : null,
+      startAddress: custom ? v.address : null,
+      startLat: custom ? v.lat : null,
+      startLng: custom ? v.lng : null,
       preloadStart,
       preloadDurationMin: v.preload ? v.preloadDurationMin : null,
       notes: v.notes,
@@ -120,6 +171,10 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   const { id, ...values } = parsed.data;
   const [before] = await db.select().from(schema.event).where(eq(schema.event.id, id));
   if (!before) return { error: "Az esemény nem létezik" };
+  if (values.previousEventId && values.previousEventId !== before.previousEventId) {
+    const err = await linkPrevious(values.previousEventId, id, values.showStart);
+    if (err) return { error: err };
+  }
   await db.update(schema.event).set(values).where(eq(schema.event.id, id));
 
   const changes: string[] = [];
@@ -127,6 +182,12 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
     changes.push(`koncertkezdés ${formatDateTime(before.showStart)} → ${formatDateTime(values.showStart)}`);
   if ((before.preloadStart == null) !== (values.preloadStart == null))
     changes.push(values.preloadStart ? "előző napi bepakolás be" : "előző napi bepakolás ki");
+  if (before.startMode !== values.startMode || before.previousEventId !== values.previousEventId || before.startAddress !== values.startAddress)
+    changes.push(
+      values.startMode === "practice_room" ? "indulás a próbateremből"
+      : values.startMode === "custom" ? `indulás innen: ${values.startAddress}`
+      : "indulás az előző esemény helyszínéről",
+    );
   if (before.endMode !== values.endMode) changes.push(values.endMode === "continue" ? "tovább megyünk" : "vissza a próbaterembe");
   await recomputeEvent(id);
   await logChange("event", id, `${values.title}: ${changes.length ? changes.join(", ") : "adatok módosítva"}`);
@@ -138,7 +199,15 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
 export async function deleteEvent(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   await requireAuth();
   const id = String(fd.get("id"));
+  if (!isUuid(id)) return { error: "Ismeretlen esemény" };
+  // Follow-up gigs lose their start point: they start from the practice room again.
+  const followers = await db
+    .update(schema.event)
+    .set({ startMode: "practice_room", previousEventId: null })
+    .where(eq(schema.event.previousEventId, id))
+    .returning({ id: schema.event.id });
   const [e] = await db.delete(schema.event).where(eq(schema.event.id, id)).returning();
+  for (const f of followers) await recomputeEvent(f.id);
   if (e) await logChange("event", id, `Esemény törölve: ${e.title}, ${formatDateTime(e.showStart)}`);
   revalidatePath("/esemenyek");
   redirect("/esemenyek");

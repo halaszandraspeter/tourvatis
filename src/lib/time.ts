@@ -69,3 +69,8 @@ export function formatDuration(min: number) {
   const m = min % 60;
   return m ? `${h} ó ${m} p` : `${h} ó`;
 }
+
+/** Now minus n days (kept out of components: render must stay pure). */
+export function daysAgo(n: number) {
+  return new Date(Date.now() - n * 86400_000);
+}

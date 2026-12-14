@@ -155,7 +155,7 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
           {leg === "out"
             ? car.direct
               ? `Egyenesen a helyszínre · indul ${t(s.start)} → helyszín ${t(s.end)}`
-              : `Indul ${t(s.start)} → próbaterem ${t(s.practiceRoomAt)}`
+              : `Indul ${t(s.start)} → ${board.startLabel} ${t(s.practiceRoomAt)}`
             : car.direct
               ? `Helyszínről ${t(s.start)} → haza ~${t(s.end)}`
               : `Helyszínről ${t(s.start)} → próbaterem ${t(s.practiceRoomAt)} · sofőr haza ~${t(s.end)}`}

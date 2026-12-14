@@ -131,3 +131,14 @@ describe("time helpers", () => {
     expect(resolveNearTime("25:00", near)).toBeNull();
   });
 });
+
+describe("chained start", () => {
+  it("skips packing when the day starts away from the practice room", () => {
+    const t = computeTimeline(event({ startMode: "previous_event" }), standard());
+    expect(t.steps.find((s) => s.kind === "load")?.skipReason).toBe("chained");
+    // meet = drive start − 15, no packing slot in between
+    expect(times(t)[0]).toBe("meet 16:15");
+    const normal = computeTimeline(event({ startMode: "practice_room" }), standard());
+    expect(normal.steps.find((s) => s.kind === "load")?.skipReason).toBeNull();
+  });
+});

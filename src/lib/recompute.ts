@@ -23,6 +23,32 @@ async function safe(fn: () => Promise<RouteResult>): Promise<{ value: RouteResul
 const startOf = (steps: ComputedStep[], kind: string) =>
   steps.find((s) => s.kind === kind && s.skipReason === null)?.start ?? null;
 
+export type StartPoint = { mode: "practice_room" | "previous_event" | "custom"; label: string; address: string | null; pos: LatLng | null };
+
+/** Where the outbound trip starts: the practice room, the previous event's venue, or a custom address. */
+export async function startPoint(
+  event: Pick<typeof schema.event.$inferSelect, "startMode" | "previousEventId" | "startAddress" | "startLat" | "startLng">,
+  settings: { practiceRoomAddress: string | null; practiceRoomLat: number | null; practiceRoomLng: number | null },
+): Promise<StartPoint> {
+  if (event.startMode === "custom") {
+    return { mode: "custom", label: event.startAddress ?? "egyéni cím", address: event.startAddress, pos: coords(event.startLat, event.startLng) };
+  }
+  if (event.startMode === "previous_event" && event.previousEventId) {
+    const [prev] = await db
+      .select({ name: schema.venue.name, address: schema.venue.address, lat: schema.venue.lat, lng: schema.venue.lng })
+      .from(schema.event)
+      .leftJoin(schema.venue, eq(schema.event.venueId, schema.venue.id))
+      .where(eq(schema.event.id, event.previousEventId));
+    return { mode: "previous_event", label: prev?.name ?? "előző helyszín", address: prev?.address ?? null, pos: coords(prev?.lat, prev?.lng) };
+  }
+  return {
+    mode: "practice_room",
+    label: "próbaterem",
+    address: settings.practiceRoomAddress,
+    pos: coords(settings.practiceRoomLat, settings.practiceRoomLng),
+  };
+}
+
 /** Load cars + seats of an event as PlanCars (with the DB ids needed to store results). */
 export async function loadPlanCars(eventId: string) {
   const cars = await db
@@ -67,6 +93,10 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
   ]);
 
   const practice = coords(settings.practiceRoomLat, settings.practiceRoomLng);
+  const start = await startPoint(event, settings);
+  const chained = start.mode !== "practice_room";
+  /** Outbound origin of the band (practice room unless chained). */
+  const startPos = start.pos;
   const venuePos = coords(venue?.lat, venue?.lng);
   const byPerson = new Map(attendees.map((a) => [a.person.id, a]));
   const originOf = (personId: string | null): LatLng | null => {
@@ -75,12 +105,19 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     if (!a) return null;
     return coords(a.ep.originLat, a.ep.originLng) ?? coords(a.person.lat, a.person.lng);
   };
+  /** Chained days: drivers start where the band is, unless their start address is overridden. */
+  const driverOriginOf = (personId: string | null): LatLng | null => {
+    if (!chained || !personId) return originOf(personId);
+    const a = byPerson.get(personId);
+    return (a && coords(a.ep.originLat, a.ep.originLng)) ?? startPos;
+  };
   const isDirect = (personId: string | null) => Boolean(personId && byPerson.get(personId)?.ep.goesDirect);
 
   const notes: string[] = [];
   if (!routingEnabled()) notes.push("Nincs Google API kulcs, a menetidők a sablon becslései.");
   else {
     if (!practice) notes.push("A próbaterem címének nincs koordinátája (Beállítások).");
+    if (chained && !startPos) notes.push(start.mode === "custom" ? "Az indulási címnek nincs koordinátája." : "Az előző esemény helyszínének nincs koordinátája.");
     if (!venue) notes.push("Nincs helyszín megadva.");
     else if (!venuePos) notes.push("A helyszín címének nincs koordinátája.");
   }
@@ -94,10 +131,10 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
   // 1) Baseline band drives.
   let baseOut: number | null = null;
   let baseBack: number | null = null;
-  if (routingEnabled() && practice && venuePos) {
+  if (routingEnabled() && startPos && venuePos) {
     const [o, b] = await Promise.all([
-      route({ origin: practice, destination: venuePos, mode: "DRIVE", departAt: startOf(first, "drive_out") }),
-      event.endMode === "return"
+      route({ origin: startPos, destination: venuePos, mode: "DRIVE", departAt: startOf(first, "drive_out") }),
+      event.endMode === "return" && practice
         ? route({ origin: venuePos, destination: practice, mode: "DRIVE", departAt: startOf(first, "drive_back") })
         : Promise.resolve({ value: null } as { value: RouteResult; error?: string }),
     ]);
@@ -114,7 +151,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     cars.map(async (c) => {
       const carSeats = seats.filter((s) => s.eventCarId === c.id);
       const direct = isDirect(c.driverId);
-      const driverOrigin = originOf(c.driverId);
+      const driverOrigin = c.leg === "out" ? driverOriginOf(c.driverId) : originOf(c.driverId);
       const homeSeats = carSeats.filter((s) => s.stop === "home" || (direct && s.stop !== "none"));
       const enrouteSeats = direct ? [] : carSeats.filter((s) => s.stop === "enroute");
       const offsets = new Map<string, number | null>();
@@ -159,8 +196,8 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
           const arrive = meetTarget ? arriveBy(meetTarget, settings.arrivalBufferMin) : null;
           const guess = c.segAMin ?? 30;
           [segAMin, segBMin] = await Promise.all([
-            run(homeSeats, driverOrigin, practice, arrive && new Date(arrive.getTime() - guess * 60_000)),
-            enrouteSeats.length ? run(enrouteSeats, practice, venuePos, startOf(first, "drive_out")) : Promise.resolve(null),
+            run(homeSeats, driverOrigin, startPos, arrive && new Date(arrive.getTime() - guess * 60_000)),
+            enrouteSeats.length ? run(enrouteSeats, startPos, venuePos, startOf(first, "drive_out")) : Promise.resolve(null),
           ]);
         }
       } else if (event.endMode === "return") {
@@ -219,13 +256,16 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
       } else if (plan && plan.kind !== "passenger") {
         travelNote = null; // timing comes from the car
       } else {
-        const origin = coords(ep.originLat, ep.originLng) ?? coords(person.lat, person.lng);
+        const override = coords(ep.originLat, ep.originLng);
+        const origin = override ?? coords(person.lat, person.lng);
         const mode = ep.travelMode ?? person.travelMode;
         const target = personalTarget(timeline, ep.goesDirect);
-        const destination = ep.goesDirect ? venuePos : practice;
-        if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
+        const destination = ep.goesDirect ? venuePos : startPos;
+        if (chained && !ep.goesDirect && !override) {
+          travelMin = 0; // already together at the start point (hotel / previous venue)
+        } else if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
         else if (!origin) travelNote = ep.originAddress ? "Az indulási címnek nincs koordinátája." : "Nincs lakcím koordinátával.";
-        else if (!destination) travelNote = ep.goesDirect ? "A helyszínnek nincs koordinátája." : "A próbateremnek nincs koordinátája.";
+        else if (!destination) travelNote = ep.goesDirect ? "A helyszínnek nincs koordinátája." : `A kezdőpontnak (${start.label}) nincs koordinátája.`;
         else if (!target) travelNote = "Nincs megfelelő lépés a menetrendben.";
         else {
           const by = arriveBy(target, settings.arrivalBufferMin);

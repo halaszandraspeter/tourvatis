@@ -1,16 +1,28 @@
 import Link from "next/link";
-import { asc } from "drizzle-orm";
+import { asc, desc, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
+import { daysAgo, formatDateTime, toLocalInput } from "@/lib/time";
 import { createEvent } from "../actions";
 
-export default async function NewEventPage() {
-  const [templates, venues] = await Promise.all([
+export default async function NewEventPage({ searchParams }: PageProps<"/esemenyek/uj">) {
+  const { from } = await searchParams;
+  const since = daysAgo(30);
+  const [templates, venues, recent] = await Promise.all([
     db.select({ id: schema.template.id, name: schema.template.name }).from(schema.template).orderBy(asc(schema.template.name)),
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
+    db
+      .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
+      .from(schema.event)
+      .where(gt(schema.event.showStart, since))
+      .orderBy(desc(schema.event.showStart))
+      .limit(30),
   ]);
+  const prev = recent.find((e) => e.id === from);
+  // Next day, same time, as a starting suggestion for a follow-up gig.
+  const suggested = prev ? toLocalInput(new Date(prev.showStart.getTime() + 86400_000)) : undefined;
 
   return (
     <div className="max-w-xl">
@@ -30,7 +42,7 @@ export default async function NewEventPage() {
             </NativeSelect>
           </Field>
           <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
-            <Input id="showStart" name="showStart" type="datetime-local" required />
+            <Input id="showStart" name="showStart" type="datetime-local" defaultValue={suggested} required />
           </Field>
           <Field label="Sablon" htmlFor="templateId">
             <NativeSelect id="templateId" name="templateId" defaultValue={templates[0].id}>
@@ -39,6 +51,20 @@ export default async function NewEventPage() {
               ))}
             </NativeSelect>
           </Field>
+          {recent.length > 0 && (
+            <Field
+              label="Folytatás egy előző koncertről (opcionális)"
+              htmlFor="previousEventId"
+              hint="Az előző helyszínről indulunk, az emberek, autók és cuccok onnan jönnek. Az előző esemény vége „tovább” lesz."
+            >
+              <NativeSelect id="previousEventId" name="previousEventId" defaultValue={prev?.id ?? ""}>
+                <option value="">– nem, a próbateremből indulunk –</option>
+                {recent.map((e) => (
+                  <option key={e.id} value={e.id}>{e.title} ({formatDateTime(e.showStart)})</option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
           <Field label="Név (opcionális)" htmlFor="title" hint="Alapból a helyszín neve.">
             <Input id="title" name="title" placeholder="pl. Csendháborítás fesztivál" />
           </Field>

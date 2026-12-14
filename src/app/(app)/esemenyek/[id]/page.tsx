@@ -1,9 +1,10 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import { AlertTriangle, ExternalLink, Phone, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { db, schema } from "@/db";
+import { AddressInput } from "@/components/address-input";
 import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,8 +13,8 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { loadEvent } from "@/lib/events";
 import { isUuid } from "@/lib/form-data";
-import { mapsLink } from "@/lib/google";
-import { endModeLabel } from "@/lib/labels";
+import { hasGoogleKey, mapsLink } from "@/lib/google";
+import { endModeLabel, startModeLabel } from "@/lib/labels";
 import type { TimelineWarning } from "@/lib/timeline";
 import { formatDateTime, formatDayLong, formatTime, sameLocalDay, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
@@ -28,8 +29,8 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
-  const { event, venue, timeline, attendees, settings, boards } = data;
-  const [venues, people, me] = await Promise.all([
+  const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next } = data;
+  const [venues, people, me, earlier] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
@@ -37,6 +38,12 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
     requireMe(),
+    db
+      .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
+      .from(schema.event)
+      .where(and(lt(schema.event.showStart, event.showStart), ne(schema.event.id, event.id)))
+      .orderBy(desc(schema.event.showStart))
+      .limit(20),
   ]);
   const attendeeIds = new Set(attendees.map((a) => a.person.id));
   const others = people.filter((p) => !attendeeIds.has(p.id));
@@ -90,6 +97,37 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <div className="text-muted-foreground">Nincs helyszín megadva.</div>
         )}
         {event.notes && <div className="whitespace-pre-line">{event.notes}</div>}
+        {(start.mode !== "practice_room" || next.length > 0) && (
+          <div className="flex flex-col gap-1 border-t pt-2" data-testid="chain">
+            {start.mode === "previous_event" && previous && (
+              <div>
+                <span className="font-medium">Folytatás:</span>{" "}
+                <Link href={`/esemenyek/${previous.id}`} className="underline">{previous.title}</Link>
+                <span className="text-muted-foreground"> ({formatDateTime(previous.showStart)}) helyszínéről indulunk, a cucc az autókban marad.</span>
+              </div>
+            )}
+            {start.mode === "custom" && (
+              <div>
+                <span className="font-medium">Indulás innen:</span> {start.address}
+                <span className="text-muted-foreground"> (a cucc az autókban van)</span>
+              </div>
+            )}
+            {next.map((n) => (
+              <div key={n.id}>
+                <span className="font-medium">Utána:</span>{" "}
+                <Link href={`/esemenyek/${n.id}`} className="underline">{n.title}</Link>
+                <span className="text-muted-foreground"> ({formatDateTime(n.showStart)})</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {event.endMode === "continue" && next.length === 0 && (
+          <div className="border-t pt-2">
+            <Link href={`/esemenyek/uj?from=${event.id}`} className={buttonVariants({ variant: "outline" })}>
+              <Plus /> Következő koncert innen
+            </Link>
+          </div>
+        )}
       </section>
 
       {overlaps.length > 0 && (
@@ -161,6 +199,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         others={others}
         arrivalBufferMin={settings.arrivalBufferMin}
         meId={me.id}
+        startLabel={startLabel}
       />
 
       <CarBoards
@@ -201,6 +240,33 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
                 <option value="continue">{endModeLabel.continue}</option>
               </NativeSelect>
             </Field>
+            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
+              <Field label="Honnan indulunk?" htmlFor="startMode">
+                <NativeSelect id="startMode" name="startMode" defaultValue={event.startMode}>
+                  <option value="practice_room">{startModeLabel.practice_room}</option>
+                  <option value="previous_event">{startModeLabel.previous_event}</option>
+                  <option value="custom">{startModeLabel.custom}</option>
+                </NativeSelect>
+              </Field>
+              <Field label="Előző esemény" htmlFor="previousEventId" hint="Ha az előző esemény helyszínéről indulunk. Annak a vége „tovább” lesz.">
+                <NativeSelect id="previousEventId" name="previousEventId" defaultValue={event.previousEventId ?? ""}>
+                  <option value="">–</option>
+                  {earlier.map((e) => (
+                    <option key={e.id} value={e.id}>{e.title} ({formatDateTime(e.showStart)})</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field label="Egyéni indulási cím" htmlFor="address" hint="Pl. a szállás. Csak „Egyéni cím” esetén számít.">
+                <AddressInput
+                  defaultAddress={event.startAddress}
+                  defaultLat={event.startLat}
+                  defaultLng={event.startLng}
+                  googleEnabled={hasGoogleKey()}
+                  placeholder="Szállás címe"
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground">Ha nem a próbateremből indulunk, a bepakolás kimarad: a cucc már az autókban van.</p>
+            </fieldset>
             <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input type="checkbox" name="preload" defaultChecked={event.preloadStart != null} className="size-4" />

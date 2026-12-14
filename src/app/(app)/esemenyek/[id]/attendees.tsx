@@ -18,12 +18,14 @@ export function AttendeeList({
   others,
   arrivalBufferMin,
   meId,
+  startLabel = "próbaterem",
 }: {
   eventId: string;
   attendees: Attendee[];
   others: Pick<Person, "id" | "name" | "role">[];
   arrivalBufferMin: number;
   meId: string;
+  startLabel?: string;
 }) {
   const google = hasGoogleKey();
   return (
@@ -35,7 +37,7 @@ export function AttendeeList({
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];
-          const place = a.target?.place === "venue" ? "helyszín" : "próbaterem";
+          const place = a.target?.place === "venue" ? "helyszín" : startLabel;
           return (
             <li key={a.ep.id}>
               <details className={cn("rounded-xl border open:bg-muted/30", a.person.id === meId && "border-primary")}>
@@ -63,7 +65,7 @@ export function AttendeeList({
                 {a.ep.attending && a.plan.kind === "driver" && (
                   <p className="px-3 pb-2 text-sm text-muted-foreground">
                     Vezeti: {a.car?.plate}. Indulás {a.leaveAt ? formatTime(a.leaveAt) : "?"} ({a.origin ?? "?"}), a felvételekkel együtt
-                    {a.ep.goesDirect ? " egyenesen a helyszínre." : " a próbaterembe."}
+                    {a.ep.goesDirect ? " egyenesen a helyszínre." : startLabel === "próbaterem" ? " a próbaterembe." : ` ide: ${startLabel}.`}
                   </p>
                 )}
                 {a.ep.attending && a.plan.kind === "pickup" && (
@@ -73,7 +75,7 @@ export function AttendeeList({
                 )}
                 {a.ep.attending && (a.plan.kind === "self" || a.plan.kind === "passenger") && (
                   <p className="px-3 pb-2 text-sm text-muted-foreground">
-                    {a.plan.kind === "passenger" && `Utas: ${a.car?.plate} (a próbateremtől). `}
+                    {a.plan.kind === "passenger" && `Utas: ${a.car?.plate} (${startLabel === "próbaterem" ? "a próbateremtől" : startLabel}). `}
                     {a.leaveAt
                       ? `Indulás ${formatTime(a.leaveAt)} · ${a.origin ?? "?"} → ${place}, érkezés ${formatTime(new Date(a.target!.at.getTime() - arrivalBufferMin * 60_000))} (${a.target!.stepLabel}: ${formatTime(a.target!.at)})`
                       : (a.ep.travelNote ?? "Még nincs számolt menetidő.")}
