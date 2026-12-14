@@ -137,9 +137,9 @@ Mobile-first. *Napom* is the primary screen. Editing screens work on phones but 
 
 ## Build order
 
-1. Scaffold (Next 16, Tailwind, shadcn, Drizzle + Neon), password proxy, "Ki vagy?"
-2. Master data CRUD: people, cars, bundles (+items), venues, settings, address autocomplete
-3. Templates + event creation + timeline engine (pure function with unit tests: anchor, pins, warnings)
+1. ✅ Scaffold (Next 16, Tailwind, shadcn, Drizzle + Neon), password proxy, "Ki vagy?"
+2. ✅ Master data CRUD: people, cars, bundles (+items), venues, settings, address autocomplete
+3. ✅ Templates + event creation + timeline engine (pure function with unit tests: anchor, pins, warnings). Times are computed on read; only pinned times are stored.
 4. Routes API integration + cache, drive steps, personal departures
 5. Car boards (outbound/return, pickups, mirror/reset)
 6. Gear moves (event-generated + manual), projected location, pre-fill, move instructions

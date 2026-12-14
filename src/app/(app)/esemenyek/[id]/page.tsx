@@ -1,0 +1,193 @@
+import { Fragment } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { asc } from "drizzle-orm";
+import { AlertTriangle, ExternalLink, Phone, Plus, Settings2 } from "lucide-react";
+import { db, schema } from "@/db";
+import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
+import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+import { loadEvent } from "@/lib/events";
+import { isUuid } from "@/lib/form-data";
+import { mapsLink } from "@/lib/google";
+import { endModeLabel } from "@/lib/labels";
+import type { TimelineWarning } from "@/lib/timeline";
+import { formatDayLong, formatTime, sameLocalDay, toLocalInput } from "@/lib/time";
+import { addStep, deleteEvent, updateEvent } from "../actions";
+import { StepRow } from "./step-row";
+
+export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">) {
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const data = await loadEvent(id);
+  if (!data) notFound();
+  const { event, venue, timeline } = data;
+  const venues = await db
+    .select({ id: schema.venue.id, name: schema.venue.name })
+    .from(schema.venue)
+    .orderBy(asc(schema.venue.name));
+
+  const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
+  const warningText = (w: TimelineWarning) =>
+    w.type === "overlap"
+      ? `${w.minutes} perc ütközés: „${label(w.stepId)}” még tart, amikor „${label(w.nextStepId)}” kezdődik.`
+      : w.type === "gap"
+        ? `${w.minutes} perc üresjárat „${label(w.stepId)}” után.`
+        : "Nincs „Koncert” lépés, az első lépéstől számolunk.";
+  const warningByStep = new Map(
+    timeline.warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, warningText(w)] as const])),
+  );
+  const overlaps = timeline.warnings.filter((w) => w.type !== "gap");
+
+  // Date header whenever the day changes between steps (e.g. a show past midnight).
+  const rows = timeline.steps.map((s, i) => {
+    const prev = timeline.steps.slice(0, i).findLast((p) => p.start)?.start;
+    return { step: s, dayHeader: s.start && prev && !sameLocalDay(prev, s.start) ? s.start : null };
+  });
+
+  return (
+    <div className="max-w-2xl">
+      <PageHeader title={event.title} back="/esemenyek" />
+
+      <section className="mb-4 flex flex-col gap-2 rounded-xl border p-4 text-sm">
+        <div className="text-base font-medium capitalize">{formatDayLong(event.showStart)}</div>
+        {venue ? (
+          <>
+            <div>
+              <Link href={`/helyszinek/${venue.id}`} className="font-medium underline-offset-2 hover:underline">{venue.name}</Link>
+              {venue.address && <span className="text-muted-foreground"> · {venue.address}</span>}
+            </div>
+            {venue.parkingNotes && <div><span className="font-medium">Parkolás:</span> {venue.parkingNotes}</div>}
+            {venue.notes && <div className="text-muted-foreground">{venue.notes}</div>}
+            <div className="flex flex-wrap gap-2 pt-1">
+              {venue.address && (
+                <Link href={mapsLink(venue)} target="_blank" className={buttonVariants({ variant: "outline" })}>
+                  <ExternalLink /> Térkép
+                </Link>
+              )}
+              {venue.contactPhone && (
+                <Link href={`tel:${venue.contactPhone}`} className={buttonVariants({ variant: "outline" })}>
+                  <Phone /> {venue.contactName ?? "Kapcsolattartó"}
+                </Link>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="text-muted-foreground">Nincs helyszín megadva.</div>
+        )}
+        {event.notes && <div className="whitespace-pre-line">{event.notes}</div>}
+      </section>
+
+      {overlaps.length > 0 && (
+        <div className="mb-4 flex flex-col gap-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          {overlaps.map((w, i) => (
+            <p key={i} className="flex gap-2"><AlertTriangle className="size-4 shrink-0" /> {warningText(w)}</p>
+          ))}
+        </div>
+      )}
+
+      <h2 className="mb-2 font-semibold">Menetrend</h2>
+      {timeline.preload && (
+        <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
+          <span className="font-medium capitalize">{formatDayLong(timeline.preload.start)}</span>
+          <span className="ml-2 font-mono tabular-nums">{formatTime(timeline.preload.start)}–{formatTime(timeline.preload.end)}</span>
+          <span className="ml-2">Előpakolás a próbateremben</span>
+        </div>
+      )}
+      <ol className="flex flex-col gap-1.5">
+        {rows.map(({ step, dayHeader }) => (
+          <Fragment key={step.id}>
+            {dayHeader && <li className="pt-2 text-xs font-medium text-muted-foreground capitalize">{formatDayLong(dayHeader)}</li>}
+            <StepRow step={step} warning={warningByStep.get(step.id)} />
+          </Fragment>
+        ))}
+      </ol>
+
+      <details className="mt-3 rounded-xl border">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
+          <Plus className="size-4" /> Lépés hozzáadása
+        </summary>
+        <div className="border-t p-3">
+          <ActionForm action={addStep} submitLabel="Hozzáadás">
+            <input type="hidden" name="eventId" value={event.id} />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Név" htmlFor="new-label">
+                <Input id="new-label" name="label" placeholder="pl. Interjú" required />
+              </Field>
+              <Field label="Időtartam (perc)" htmlFor="new-dur">
+                <Input id="new-dur" name="durationMin" type="number" min={0} defaultValue={15} />
+              </Field>
+              <Field label="Melyik után?" htmlFor="new-after">
+                <NativeSelect id="new-after" name="afterStepId">
+                  {timeline.steps.map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            </div>
+          </ActionForm>
+        </div>
+      </details>
+
+      <p className="mt-6 rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
+        Hamarosan: autók és ülések, felvételek útközben, cuccok beosztása, személyes indulási idők.
+      </p>
+
+      <details className="mt-6 rounded-xl border">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
+          <Settings2 className="size-4" /> Esemény adatai
+        </summary>
+        <div className="border-t p-3">
+          <ActionForm action={updateEvent}>
+            <input type="hidden" name="id" value={event.id} />
+            <Field label="Név" htmlFor="title">
+              <Input id="title" name="title" defaultValue={event.title} required />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Koncert kezdete" htmlFor="showStart">
+                <Input id="showStart" name="showStart" type="datetime-local" defaultValue={toLocalInput(event.showStart)} required />
+              </Field>
+              <Field label="Helyszín" htmlFor="venueId">
+                <NativeSelect id="venueId" name="venueId" defaultValue={event.venueId ?? ""}>
+                  <option value="">–</option>
+                  {venues.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            </div>
+            <Field label="A nap vége" htmlFor="endMode">
+              <NativeSelect id="endMode" name="endMode" defaultValue={event.endMode}>
+                <option value="return">{endModeLabel.return}</option>
+                <option value="continue">{endModeLabel.continue}</option>
+              </NativeSelect>
+            </Field>
+            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" name="preload" defaultChecked={event.preloadStart != null} className="size-4" />
+                Bepakolás egy korábbi napon
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Mikor" htmlFor="preloadStart">
+                  <Input id="preloadStart" name="preloadStart" type="datetime-local" defaultValue={toLocalInput(event.preloadStart)} />
+                </Field>
+                <Field label="Időtartam (perc)" htmlFor="preloadDurationMin">
+                  <Input id="preloadDurationMin" name="preloadDurationMin" type="number" min={0} defaultValue={event.preloadDurationMin ?? 45} />
+                </Field>
+              </div>
+              <p className="text-xs text-muted-foreground">Ilyenkor a koncert napján a bepakolás lépés kimarad.</p>
+            </fieldset>
+            <Field label="Megjegyzés" htmlFor="notes">
+              <Textarea id="notes" name="notes" defaultValue={event.notes ?? ""} />
+            </Field>
+          </ActionForm>
+          <Separator className="my-4" />
+          <DeleteForm action={deleteEvent} id={event.id} confirmText={`Biztosan törlöd: ${event.title}?`} />
+        </div>
+      </details>
+    </div>
+  );
+}

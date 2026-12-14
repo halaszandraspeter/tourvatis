@@ -14,3 +14,46 @@ export type TravelMode = keyof typeof travelModeLabel;
 export type Role = keyof typeof roleLabel;
 export const travelModes = Object.keys(travelModeLabel) as TravelMode[];
 export const roles = Object.keys(roleLabel) as Role[];
+
+export const stepKindLabel = {
+  meet: "Gyülekező",
+  load: "Bepakolás a próbateremben",
+  drive_out: "Utazás a helyszínre",
+  load_in: "Behordás, színpadépítés",
+  soundcheck: "Hangpróba",
+  show: "Koncert",
+  load_out: "Bontás, kihordás",
+  drive_back: "Utazás vissza",
+  unload: "Kipakolás a próbateremben",
+  finish: "Vége",
+  custom: "Egyéb",
+} as const;
+
+export type StepKind = keyof typeof stepKindLabel;
+export const stepKinds = Object.keys(stepKindLabel) as StepKind[];
+
+export const endModeLabel = {
+  return: "Vissza a próbaterembe",
+  continue: "Tovább a következő eseményre (cucc az autókban marad)",
+} as const;
+
+export const skipReasonLabel = {
+  manual: "kihagyva",
+  preload: "előző nap bepakolva",
+  continue: "tovább megyünk",
+} as const;
+
+/** Default steps for a new template. Drive durations are estimates until computed from the map. */
+export const DEFAULT_TEMPLATE_STEPS: { kind: StepKind; label: string; durationMin: number; bufferMin: number }[] = [
+  { kind: "meet", label: "Gyülekező a próbateremben", durationMin: 15, bufferMin: 0 },
+  { kind: "load", label: "Bepakolás az autókba", durationMin: 30, bufferMin: 0 },
+  { kind: "drive_out", label: "Utazás a helyszínre", durationMin: 60, bufferMin: 15 },
+  { kind: "load_in", label: "Behordás, színpadépítés", durationMin: 45, bufferMin: 0 },
+  { kind: "soundcheck", label: "Hangpróba", durationMin: 45, bufferMin: 0 },
+  { kind: "custom", label: "Szabadidő, vacsora", durationMin: 60, bufferMin: 0 },
+  { kind: "show", label: "Koncert", durationMin: 60, bufferMin: 0 },
+  { kind: "load_out", label: "Bontás, kihordás", durationMin: 45, bufferMin: 0 },
+  { kind: "drive_back", label: "Utazás vissza", durationMin: 60, bufferMin: 15 },
+  { kind: "unload", label: "Kipakolás a próbateremben", durationMin: 30, bufferMin: 0 },
+  { kind: "finish", label: "Vége", durationMin: 0, bufferMin: 0 },
+];

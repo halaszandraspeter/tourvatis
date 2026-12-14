@@ -1,21 +1,31 @@
 import Link from "next/link";
 import { CheckCircle2, Circle } from "lucide-react";
-import { count, isNotNull } from "drizzle-orm";
+import { asc, count, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
 import { getSettings } from "@/lib/settings";
 import { requireMe } from "@/lib/session";
+import { loadEvent, upcomingCutoff } from "@/lib/events";
+import { formatDayLong, formatTime } from "@/lib/time";
 
 export default async function MyDayPage() {
   const me = await requireMe();
-  const [settings, [people], [homes], [cars], [bundles], [venues]] = await Promise.all([
+  const [settings, [people], [homes], [cars], [bundles], [venues], [templates]] = await Promise.all([
     getSettings(),
     db.select({ n: count() }).from(schema.person),
     db.select({ n: count() }).from(schema.person).where(isNotNull(schema.person.lat)),
     db.select({ n: count() }).from(schema.car),
     db.select({ n: count() }).from(schema.bundle),
     db.select({ n: count() }).from(schema.venue),
+    db.select({ n: count() }).from(schema.template),
   ]);
+  const [next] = await db
+    .select({ id: schema.event.id })
+    .from(schema.event)
+    .where(gte(schema.event.showStart, upcomingCutoff()))
+    .orderBy(asc(schema.event.showStart))
+    .limit(1);
+  const nextEvent = next ? await loadEvent(next.id) : null;
 
   const steps = [
     { done: settings.practiceRoomLat != null, href: "/beallitasok", label: "Próbaterem címe (koordinátával)" },
@@ -24,11 +34,40 @@ export default async function MyDayPage() {
     { done: cars.n > 0, href: "/autok", label: `Autók rendszámmal (${cars.n})` },
     { done: bundles.n > 0, href: "/cuccok", label: `Cuccok csoportosítva (${bundles.n})` },
     { done: venues.n > 0, href: "/helyszinek", label: `Helyszínek (${venues.n})` },
+    { done: templates.n > 0, href: "/sablonok", label: `Koncertnap-sablon (${templates.n})` },
   ];
+
+  const setupDone = steps.every((s) => s.done);
 
   return (
     <>
       <PageHeader title={`Szia, ${me.name}!`} />
+      {nextEvent ? (
+        <Link href={`/esemenyek/${nextEvent.event.id}`} className="mb-4 block rounded-xl border p-4 hover:bg-muted/40">
+          <div className="text-xs font-medium text-muted-foreground uppercase">Következő</div>
+          <div className="text-lg font-semibold">{nextEvent.event.title}</div>
+          <div className="mb-3 text-sm text-muted-foreground capitalize">
+            {formatDayLong(nextEvent.event.showStart)}
+            {nextEvent.venue && ` · ${nextEvent.venue.name}`}
+          </div>
+          <ol className="flex flex-col gap-0.5 text-sm">
+            {nextEvent.timeline.steps
+              .filter((s) => s.start)
+              .map((s) => (
+                <li key={s.id} className={s.kind === "show" ? "font-semibold" : ""}>
+                  <span className="mr-3 font-mono tabular-nums">{formatTime(s.start!)}</span>
+                  {s.label}
+                </li>
+              ))}
+          </ol>
+          <p className="mt-3 text-xs text-muted-foreground">Hamarosan itt: mikor indulj otthonról, melyik autó, mit viszel.</p>
+        </Link>
+      ) : (
+        <p className="mb-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+          Nincs közelgő esemény. <Link href="/esemenyek/uj" className="underline">Új esemény</Link>
+        </p>
+      )}
+      {!setupDone && (
       <section className="rounded-xl border p-4">
         <h2 className="mb-1 font-semibold">Alapadatok</h2>
         <p className="mb-3 text-sm text-muted-foreground">
@@ -45,6 +84,7 @@ export default async function MyDayPage() {
           ))}
         </ul>
       </section>
+      )}
     </>
   );
 }

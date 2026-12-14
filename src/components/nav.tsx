@@ -11,6 +11,7 @@ export const NAV = [
   { href: "/cuccok", label: "Cuccok" },
   { href: "/autok", label: "Autók" },
   { href: "/emberek", label: "Emberek" },
+  { href: "/sablonok", label: "Sablonok" },
   { href: "/helyszinek", label: "Helyszínek" },
   { href: "/naplo", label: "Napló" },
   { href: "/beallitasok", label: "Beállítások" },
@@ -24,7 +25,7 @@ const MOBILE = [
   { href: "/tobb", label: "Több", icon: Menu },
 ];
 
-const MORE = ["/emberek", "/helyszinek", "/naplo", "/beallitasok", "/tobb"];
+const MORE = ["/emberek", "/sablonok", "/helyszinek", "/naplo", "/beallitasok", "/tobb"];
 
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";

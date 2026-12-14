@@ -3,6 +3,7 @@ import { ListRow, PageHeader } from "@/components/page-header";
 const ITEMS = [
   { href: "/emberek", title: "Emberek", meta: "Tagok, stáb, lakcímek" },
   { href: "/helyszinek", title: "Helyszínek", meta: "Cím, parkolás, kapcsolattartó" },
+  { href: "/sablonok", title: "Sablonok", meta: "A koncertnap lépései és időtartamai" },
   { href: "/naplo", title: "Napló", meta: "Ki mit változtatott" },
   { href: "/beallitasok", title: "Beállítások", meta: "Próbaterem, ráhagyások" },
 ];

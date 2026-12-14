@@ -26,5 +26,16 @@ function createDb(): DB {
 }
 
 const g = globalThis as unknown as { __db?: DB };
-export const db: DB = (g.__db ??= createDb());
+
+/**
+ * Created lazily on first use, so merely importing this module (e.g. by parallel
+ * build workers) never opens a connection or the PGlite directory.
+ */
+export const db: DB = new Proxy({} as DB, {
+  get(_target, prop) {
+    const instance = (g.__db ??= createDb());
+    const value = Reflect.get(instance, prop, instance);
+    return typeof value === "function" ? value.bind(instance) : value;
+  },
+});
 export { schema };

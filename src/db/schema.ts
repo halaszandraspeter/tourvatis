@@ -12,6 +12,20 @@ import {
 export const personRole = pgEnum("person_role", ["member", "crew"]);
 export const travelMode = pgEnum("travel_mode", ["DRIVE", "TRANSIT", "BICYCLE", "WALK"]);
 export const bundleHome = pgEnum("bundle_home", ["practice_room", "person_home"]);
+export const stepKind = pgEnum("step_kind", [
+  "meet",
+  "load",
+  "drive_out",
+  "load_in",
+  "soundcheck",
+  "show",
+  "load_out",
+  "drive_back",
+  "unload",
+  "finish",
+  "custom",
+]);
+export const endMode = pgEnum("end_mode", ["return", "continue"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -94,6 +108,61 @@ export const settings = pgTable("settings", {
   ...timestamps,
 });
 
+export const template = pgTable("template", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  endMode: endMode("end_mode").notNull().default("return"),
+  notes: text(),
+  ...timestamps,
+});
+
+export const templateStep = pgTable("template_step", {
+  id: uuid().primaryKey().defaultRandom(),
+  templateId: uuid("template_id")
+    .notNull()
+    .references(() => template.id, { onDelete: "cascade" }),
+  kind: stepKind().notNull(),
+  label: text().notNull(),
+  /** For drive steps: fallback estimate until computed from the Routes API. */
+  durationMin: integer("duration_min").notNull().default(0),
+  /** Drive steps only: added on top of the computed drive time. */
+  bufferMin: integer("buffer_min").notNull().default(0),
+  sort: integer().notNull().default(0),
+});
+
+export const event = pgTable("event", {
+  id: uuid().primaryKey().defaultRandom(),
+  title: text().notNull(),
+  venueId: uuid("venue_id").references(() => venue.id, { onDelete: "set null" }),
+  templateId: uuid("template_id").references(() => template.id, { onDelete: "set null" }),
+  /** The anchor of the whole timeline. */
+  showStart: timestamp("show_start", { withTimezone: true }).notNull(),
+  endMode: endMode("end_mode").notNull().default("return"),
+  /** Optional packing at the practice room on an earlier day. */
+  preloadStart: timestamp("preload_start", { withTimezone: true }),
+  preloadDurationMin: integer("preload_duration_min"),
+  notes: text(),
+  ...timestamps,
+});
+
+/**
+ * Times are not stored: they are computed from showStart + durations on read.
+ * Only hand-edited ("pinned") times are persisted.
+ */
+export const eventStep = pgTable("event_step", {
+  id: uuid().primaryKey().defaultRandom(),
+  eventId: uuid("event_id")
+    .notNull()
+    .references(() => event.id, { onDelete: "cascade" }),
+  kind: stepKind().notNull(),
+  label: text().notNull(),
+  durationMin: integer("duration_min").notNull().default(0),
+  bufferMin: integer("buffer_min").notNull().default(0),
+  pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+  skipped: boolean().notNull().default(false),
+  sort: integer().notNull().default(0),
+});
+
 export const changeLog = pgTable("change_log", {
   id: uuid().primaryKey().defaultRandom(),
   at: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -109,3 +178,9 @@ export type Bundle = typeof bundle.$inferSelect;
 export type BundleItem = typeof bundleItem.$inferSelect;
 export type Venue = typeof venue.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
+export type Template = typeof template.$inferSelect;
+export type TemplateStep = typeof templateStep.$inferSelect;
+export type Event = typeof event.$inferSelect;
+export type EventStep = typeof eventStep.$inferSelect;
+export type StepKind = (typeof stepKind.enumValues)[number];
+export type EndMode = (typeof endMode.enumValues)[number];

@@ -4,10 +4,68 @@ import { TZDate } from "@date-fns/tz";
 
 export const TZ = "Europe/Budapest";
 
+const local = (d: Date) => new TZDate(d, TZ);
+
 export function formatDateTime(d: Date) {
-  return format(new TZDate(d, TZ), "yyyy. MMM d. HH:mm", { locale: hu });
+  return format(local(d), "yyyy. MMM d. HH:mm", { locale: hu });
 }
 
 export function formatTime(d: Date) {
-  return format(new TZDate(d, TZ), "HH:mm");
+  return format(local(d), "HH:mm");
+}
+
+/** "december 20., szombat" */
+export function formatDayLong(d: Date) {
+  return format(local(d), "MMMM d., EEEE", { locale: hu });
+}
+
+/** "12. 20. szo" */
+export function formatDayShort(d: Date) {
+  return format(local(d), "MM. dd. EEEEEE", { locale: hu });
+}
+
+export function sameLocalDay(a: Date, b: Date) {
+  return format(local(a), "yyyy-MM-dd") === format(local(b), "yyyy-MM-dd");
+}
+
+/** Value for <input type="datetime-local">, in Budapest time. */
+export function toLocalInput(d: Date | null | undefined) {
+  return d ? format(local(d), "yyyy-MM-dd'T'HH:mm") : "";
+}
+
+/** Parse "2026-12-20T20:00" (or date + "20:00") as Budapest wall-clock time. */
+export function parseLocalDateTime(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  const t = new TZDate(y, mo - 1, d, h, mi, TZ);
+  return Number.isNaN(t.getTime()) ? null : new Date(t.getTime());
+}
+
+/**
+ * "17:30" → the Date with that Budapest wall-clock time closest to `near`
+ * (same day, previous day or next day). Lets a time-only input work across midnight.
+ */
+export function resolveNearTime(hhmm: string, near: Date): Date | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  if (h > 23 || mi > 59) return null;
+  const ref = local(near);
+  let best: Date | null = null;
+  for (const dayOffset of [-1, 0, 1]) {
+    const c = new TZDate(ref.getFullYear(), ref.getMonth(), ref.getDate() + dayOffset, h, mi, TZ);
+    if (!best || Math.abs(c.getTime() - near.getTime()) < Math.abs(best.getTime() - near.getTime())) {
+      best = new Date(c.getTime());
+    }
+  }
+  return best;
+}
+
+export function formatDuration(min: number) {
+  if (min < 60) return `${min} p`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} ó ${m} p` : `${h} ó`;
 }

@@ -1,0 +1,88 @@
+import { Pin, PinOff, Trash2 } from "lucide-react";
+import { ActionForm, Field } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { skipReasonLabel } from "@/lib/labels";
+import { isDrive, type ComputedStep } from "@/lib/timeline";
+import { formatDuration, formatTime } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { deleteStep, unpinStep, updateStep } from "../actions";
+
+export function StepRow({ step, warning }: { step: ComputedStep; warning?: string }) {
+  const skipped = step.skipReason !== null;
+  const shown = step.start ? formatTime(step.start) : "";
+  const isShow = step.kind === "show";
+
+  return (
+    <li>
+      <details className="group rounded-xl border open:bg-muted/30">
+        <summary
+          className={cn(
+            "flex cursor-pointer list-none items-center gap-3 px-3 py-2.5",
+            isShow && "font-semibold",
+            skipped && "text-muted-foreground",
+          )}
+        >
+          <span className={cn("w-12 shrink-0 font-mono tabular-nums", skipped && "line-through")}>{shown || "–"}</span>
+          <span className={cn("flex-1", skipped && "line-through")}>{step.label}</span>
+          {step.pinnedAt && !skipped && <Pin className="size-4 text-amber-600" aria-label="Kézzel rögzítve" />}
+          <span className="shrink-0 text-sm text-muted-foreground">
+            {skipped ? skipReasonLabel[step.skipReason!] : step.effectiveMin > 0 ? formatDuration(step.effectiveMin) : ""}
+          </span>
+        </summary>
+        {warning && <p className="px-3 pb-2 text-sm text-amber-700">{warning}</p>}
+        <div className="flex flex-col gap-3 border-t px-3 py-3">
+          <ActionForm action={updateStep}>
+            <input type="hidden" name="id" value={step.id} />
+            <input type="hidden" name="shownTime" value={shown} />
+            <input type="hidden" name="computedStart" value={step.start?.toISOString() ?? ""} />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field
+                label="Kezdés"
+                htmlFor={`time-${step.id}`}
+                hint={isShow ? "Az esemény adatainál módosítható." : "Átírva rögzül."}
+              >
+                <Input id={`time-${step.id}`} name="time" type="time" defaultValue={shown} disabled={isShow || skipped} />
+              </Field>
+              <Field label={isDrive(step.kind) ? "Menetidő (becslés)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
+                <Input id={`dur-${step.id}`} name="durationMin" type="number" min={0} defaultValue={step.durationMin} />
+              </Field>
+              {isDrive(step.kind) && (
+                <Field label="Ráhagyás (perc)" htmlFor={`buf-${step.id}`}>
+                  <Input id={`buf-${step.id}`} name="bufferMin" type="number" min={0} defaultValue={step.bufferMin} />
+                </Field>
+              )}
+            </div>
+            <Field label="Név" htmlFor={`label-${step.id}`}>
+              <Input id={`label-${step.id}`} name="label" defaultValue={step.label} />
+            </Field>
+            {!isShow && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="skipped" defaultChecked={step.skipped} className="size-4" />
+                Kihagyás ezen a napon
+              </label>
+            )}
+          </ActionForm>
+          <div className="flex gap-2">
+            {step.pinnedAt && (
+              <form action={unpinStep}>
+                <input type="hidden" name="id" value={step.id} />
+                <Button type="submit" variant="outline">
+                  <PinOff /> Rögzítés feloldása
+                </Button>
+              </form>
+            )}
+            {!isShow && (
+              <form action={deleteStep}>
+                <input type="hidden" name="id" value={step.id} />
+                <Button type="submit" variant="ghost" className="text-destructive">
+                  <Trash2 /> Lépés törlése
+                </Button>
+              </form>
+            )}
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
