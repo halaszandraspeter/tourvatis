@@ -43,3 +43,5 @@ next-env.d.ts
 
 # local embedded db
 /.pglite
+
+.vercel
