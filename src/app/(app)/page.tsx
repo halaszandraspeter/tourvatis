@@ -26,6 +26,7 @@ export default async function MyDayPage() {
     .orderBy(asc(schema.event.showStart))
     .limit(1);
   const nextEvent = next ? await loadEvent(next.id) : null;
+  const mine = nextEvent?.attendees.find((a) => a.person.id === me.id);
 
   const steps = [
     { done: settings.practiceRoomLat != null, href: "/beallitasok", label: "Próbaterem címe (koordinátával)" },
@@ -50,6 +51,23 @@ export default async function MyDayPage() {
             {formatDayLong(nextEvent.event.showStart)}
             {nextEvent.venue && ` · ${nextEvent.venue.name}`}
           </div>
+          {mine && (
+            <div className="mb-3 rounded-lg bg-primary/5 p-3">
+              {!mine.ep.attending ? (
+                <span className="text-sm">Erre nem jössz.</span>
+              ) : mine.leaveAt ? (
+                <>
+                  <div className="text-2xl font-bold tabular-nums">Indulj {formatTime(mine.leaveAt)}-kor</div>
+                  <div className="text-sm text-muted-foreground">
+                    {mine.origin ?? "otthonról"} → {mine.target?.place === "venue" ? nextEvent.venue?.name ?? "helyszín" : "próbaterem"}
+                    {mine.ep.travelMin != null && ` · ${mine.ep.travelMin} perc`}
+                  </div>
+                </>
+              ) : (
+                <span className="text-sm text-muted-foreground">{mine.ep.travelNote ?? "Még nincs számolt indulási időd."}</span>
+              )}
+            </div>
+          )}
           <ol className="flex flex-col gap-0.5 text-sm">
             {nextEvent.timeline.steps
               .filter((s) => s.start)
@@ -60,7 +78,7 @@ export default async function MyDayPage() {
                 </li>
               ))}
           </ol>
-          <p className="mt-3 text-xs text-muted-foreground">Hamarosan itt: mikor indulj otthonról, melyik autó, mit viszel.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Hamarosan itt: melyik autó, ki vezet, mit viszel.</p>
         </Link>
       ) : (
         <p className="mb-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">

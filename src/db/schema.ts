@@ -1,5 +1,6 @@
 import {
   boolean,
+  uniqueIndex,
   doublePrecision,
   integer,
   pgEnum,
@@ -141,9 +142,40 @@ export const event = pgTable("event", {
   /** Optional packing at the practice room on an earlier day. */
   preloadStart: timestamp("preload_start", { withTimezone: true }),
   preloadDurationMin: integer("preload_duration_min"),
+  /** Computed drive minutes (without buffer), null until computed. */
+  driveOutMin: integer("drive_out_min"),
+  driveBackMin: integer("drive_back_min"),
+  routesComputedAt: timestamp("routes_computed_at", { withTimezone: true }),
+  /** Why something could not be computed (missing coordinates, no route…). */
+  routesNote: text("routes_note"),
   notes: text(),
   ...timestamps,
 });
+
+/** Who comes to an event and how they get to the start point. */
+export const eventPerson = pgTable(
+  "event_person",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    attending: boolean().notNull().default(true),
+    goesDirect: boolean("goes_direct").notNull().default(false),
+    /** Overrides for this event; null = use the person's defaults. */
+    travelMode: travelMode("travel_mode"),
+    originAddress: text("origin_address"),
+    originLat: doublePrecision("origin_lat"),
+    originLng: doublePrecision("origin_lng"),
+    /** Computed travel minutes to the target, null until computed. */
+    travelMin: integer("travel_min"),
+    travelNote: text("travel_note"),
+  },
+  (t) => [uniqueIndex("event_person_event_person_idx").on(t.eventId, t.personId)],
+);
 
 /**
  * Times are not stored: they are computed from showStart + durations on read.
@@ -161,6 +193,14 @@ export const eventStep = pgTable("event_step", {
   pinnedAt: timestamp("pinned_at", { withTimezone: true }),
   skipped: boolean().notNull().default(false),
   sort: integer().notNull().default(0),
+});
+
+/** Cache of Routes API answers. */
+export const routeCache = pgTable("route_cache", {
+  key: text().primaryKey(),
+  durationSec: integer("duration_sec"),
+  distanceM: integer("distance_m"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const changeLog = pgTable("change_log", {
@@ -182,5 +222,6 @@ export type Template = typeof template.$inferSelect;
 export type TemplateStep = typeof templateStep.$inferSelect;
 export type Event = typeof event.$inferSelect;
 export type EventStep = typeof eventStep.$inferSelect;
+export type EventPerson = typeof eventPerson.$inferSelect;
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];

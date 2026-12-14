@@ -42,6 +42,8 @@ export type ComputedStep = StepInput & {
   effectiveMin: number;
   /** true when the drive duration came from the Routes API rather than the template estimate. */
   driveComputed: boolean;
+  /** Drive steps: the drive minutes used before buffer/rounding. Others: the duration. */
+  baseMin: number;
   skipReason: SkipReason | null;
 };
 
@@ -71,11 +73,11 @@ function skipReason(step: StepInput, event: EventInput): SkipReason | null {
   return null;
 }
 
-function effectiveDuration(step: StepInput, drive: DriveTimes): { min: number; computed: boolean } {
-  if (!isDrive(step.kind)) return { min: Math.max(0, step.durationMin), computed: false };
+function effectiveDuration(step: StepInput, drive: DriveTimes): { min: number; base: number; computed: boolean } {
+  if (!isDrive(step.kind)) return { min: Math.max(0, step.durationMin), base: Math.max(0, step.durationMin), computed: false };
   const computed = step.kind === "drive_out" ? drive.out : drive.back;
-  const base = computed ?? step.durationMin;
-  return { min: ceilTo5(Math.max(0, base) + Math.max(0, step.bufferMin)), computed: computed != null };
+  const base = Math.max(0, computed ?? step.durationMin);
+  return { min: ceilTo5(base + Math.max(0, step.bufferMin)), base, computed: computed != null };
 }
 
 /**
@@ -86,7 +88,15 @@ function effectiveDuration(step: StepInput, drive: DriveTimes): { min: number; c
 export function computeTimeline(event: EventInput, steps: StepInput[], drive: DriveTimes = {}): Timeline {
   const out: ComputedStep[] = steps.map((s) => {
     const eff = effectiveDuration(s, drive);
-    return { ...s, start: null, end: null, effectiveMin: eff.min, driveComputed: eff.computed, skipReason: skipReason(s, event) };
+    return {
+      ...s,
+      start: null,
+      end: null,
+      effectiveMin: eff.min,
+      baseMin: eff.base,
+      driveComputed: eff.computed,
+      skipReason: skipReason(s, event),
+    };
   });
   const active = out.filter((s) => s.skipReason === null);
   const warnings: TimelineWarning[] = [];

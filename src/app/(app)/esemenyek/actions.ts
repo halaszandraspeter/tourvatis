@@ -6,7 +6,9 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { checkbox, optText, parseForm } from "@/lib/form-data";
+import { addressShape, checkbox, optText, parseForm } from "@/lib/form-data";
+import { travelModes } from "@/lib/labels";
+import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
 import { logChange, requireAuth } from "@/lib/session";
 import { formatDateTime, formatTime, parseLocalDateTime, resolveNearTime } from "@/lib/time";
 
@@ -68,6 +70,8 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
       })),
     );
   }
+  await addDefaultAttendees(ev.id);
+  await recomputeEvent(ev.id);
   await logChange("event", ev.id, `Új esemény: ${name}, ${formatDateTime(showStart)}`);
   revalidatePath("/esemenyek");
   redirect(`/esemenyek/${ev.id}`);
@@ -123,6 +127,7 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   if ((before.preloadStart == null) !== (values.preloadStart == null))
     changes.push(values.preloadStart ? "előző napi bepakolás be" : "előző napi bepakolás ki");
   if (before.endMode !== values.endMode) changes.push(values.endMode === "continue" ? "tovább megyünk" : "vissza a próbaterembe");
+  await recomputeEvent(id);
   await logChange("event", id, `${values.title}: ${changes.length ? changes.join(", ") : "adatok módosítva"}`);
   revalidatePath(`/esemenyek/${id}`);
   revalidatePath("/esemenyek");
@@ -187,6 +192,7 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   if (v.durationMin !== row.step.durationMin) parts.push(`${row.step.durationMin} → ${v.durationMin} perc`);
   if (v.skipped !== row.step.skipped) parts.push(v.skipped ? "kihagyva" : "visszakapcsolva");
   if (v.label !== row.step.label) parts.push(`átnevezve: ${v.label}`);
+  await recomputeEvent(row.event.id);
   if (parts.length) await logChange("event", row.event.id, `${row.event.title} · ${row.step.label}: ${parts.join(", ")}`);
   revalidatePath(`/esemenyek/${row.event.id}`);
   return { ok: true };
@@ -197,6 +203,7 @@ export async function unpinStep(fd: FormData) {
   const row = await stepWithEvent(String(fd.get("id")));
   if (!row) return;
   await db.update(schema.eventStep).set({ pinnedAt: null }).where(eq(schema.eventStep.id, row.step.id));
+  await recomputeEvent(row.event.id);
   await logChange("event", row.event.id, `${row.event.title} · ${row.step.label}: rögzítés feloldva`);
   revalidatePath(`/esemenyek/${row.event.id}`);
 }
@@ -206,6 +213,7 @@ export async function deleteStep(fd: FormData) {
   const row = await stepWithEvent(String(fd.get("id")));
   if (!row || row.step.kind === "show") return;
   await db.delete(schema.eventStep).where(eq(schema.eventStep.id, row.step.id));
+  await recomputeEvent(row.event.id);
   await logChange("event", row.event.id, `${row.event.title} · lépés törölve: ${row.step.label}`);
   revalidatePath(`/esemenyek/${row.event.id}`);
 }
@@ -232,7 +240,78 @@ export async function addStep(_prev: ActionResult, fd: FormData): Promise<Action
     .set({ sort: sql`${schema.eventStep.sort} + 1` })
     .where(and(eq(schema.eventStep.eventId, eventId), gt(schema.eventStep.sort, after.sort)));
   await db.insert(schema.eventStep).values({ eventId, kind: "custom", label, durationMin, sort: after.sort + 1 });
+  await recomputeEvent(eventId);
   await logChange("event", eventId, `Új lépés: ${label} (${durationMin} perc), ${after.label} után`);
   revalidatePath(`/esemenyek/${eventId}`);
   return { ok: true };
+}
+
+// ---------- routes & attendees ----------
+
+/** "Menetidők frissítése": recompute everything, bypassing the route cache. */
+export async function refreshRoutes(fd: FormData) {
+  await requireAuth();
+  const id = String(fd.get("id"));
+  await recomputeEvent(id, { force: true });
+  revalidatePath(`/esemenyek/${id}`);
+}
+
+const UpdateAttendee = z.object({
+  id: z.uuid(),
+  attending: checkbox,
+  goesDirect: checkbox,
+  travelMode: z.preprocess((v) => (v === "" ? null : v), z.enum(travelModes).nullable()),
+  ...addressShape,
+});
+
+export async function updateAttendee(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = parseForm(UpdateAttendee, fd);
+  if (!parsed.success) return { error: parsed.error };
+  const v = parsed.data;
+  const [row] = await db
+    .select({ ep: schema.eventPerson, person: schema.person, event: schema.event })
+    .from(schema.eventPerson)
+    .innerJoin(schema.person, eq(schema.eventPerson.personId, schema.person.id))
+    .innerJoin(schema.event, eq(schema.eventPerson.eventId, schema.event.id))
+    .where(eq(schema.eventPerson.id, v.id));
+  if (!row) return { error: "Ismeretlen résztvevő" };
+
+  await db
+    .update(schema.eventPerson)
+    .set({
+      attending: v.attending,
+      goesDirect: v.goesDirect,
+      travelMode: v.travelMode,
+      originAddress: v.address,
+      originLat: v.address ? v.lat : null,
+      originLng: v.address ? v.lng : null,
+    })
+    .where(eq(schema.eventPerson.id, v.id));
+  await recomputeEvent(row.event.id);
+
+  const parts: string[] = [];
+  if (v.attending !== row.ep.attending) parts.push(v.attending ? "jön" : "nem jön");
+  if (v.goesDirect !== row.ep.goesDirect) parts.push(v.goesDirect ? "egyenesen a helyszínre megy" : "a próbaterembe jön");
+  if (v.travelMode !== row.ep.travelMode) parts.push("közlekedés módosítva");
+  if (v.address !== row.ep.originAddress) parts.push(v.address ? `indul: ${v.address}` : "otthonról indul");
+  await logChange("event", row.event.id, `${row.event.title} · ${row.person.name}: ${parts.join(", ") || "módosítva"}`);
+  revalidatePath(`/esemenyek/${row.event.id}`);
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function addAttendee(fd: FormData) {
+  await requireAuth();
+  const eventId = String(fd.get("eventId"));
+  const personId = String(fd.get("personId"));
+  if (!personId) return;
+  await db
+    .insert(schema.eventPerson)
+    .values({ eventId, personId })
+    .onConflictDoUpdate({ target: [schema.eventPerson.eventId, schema.eventPerson.personId], set: { attending: true } });
+  await recomputeEvent(eventId);
+  const [p] = await db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, personId));
+  await logChange("event", eventId, `Résztvevő hozzáadva: ${p?.name ?? "?"}`);
+  revalidatePath(`/esemenyek/${eventId}`);
 }

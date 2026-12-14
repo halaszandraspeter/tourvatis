@@ -31,6 +31,12 @@ export function StepRow({ step, warning }: { step: ComputedStep; warning?: strin
           </span>
         </summary>
         {warning && <p className="px-3 pb-2 text-sm text-amber-700">{warning}</p>}
+        {isDrive(step.kind) && !skipped && (
+          <p className="px-3 pb-2 text-xs text-muted-foreground">
+            {step.driveComputed ? "Google szerint" : "Becslés (még nincs számolt menetidő):"} {step.baseMin} perc
+            {step.bufferMin > 0 && ` + ${step.bufferMin} perc ráhagyás`}, 5 percre kerekítve.
+          </p>
+        )}
         <div className="flex flex-col gap-3 border-t px-3 py-3">
           <ActionForm action={updateStep}>
             <input type="hidden" name="id" value={step.id} />
@@ -44,7 +50,7 @@ export function StepRow({ step, warning }: { step: ComputedStep; warning?: strin
               >
                 <Input id={`time-${step.id}`} name="time" type="time" defaultValue={shown} disabled={isShow || skipped} />
               </Field>
-              <Field label={isDrive(step.kind) ? "Menetidő (becslés)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
+              <Field label={isDrive(step.kind) ? "Becsült menetidő (ha nincs számolt)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
                 <Input id={`dur-${step.id}`} name="durationMin" type="number" min={0} defaultValue={step.durationMin} />
               </Field>
               {isDrive(step.kind) && (

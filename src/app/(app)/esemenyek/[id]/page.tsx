@@ -1,10 +1,10 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc } from "drizzle-orm";
-import { AlertTriangle, ExternalLink, Phone, Plus, Settings2 } from "lucide-react";
+import { asc, eq } from "drizzle-orm";
+import { AlertTriangle, ExternalLink, Phone, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { db, schema } from "@/db";
-import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
+import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,8 +15,10 @@ import { isUuid } from "@/lib/form-data";
 import { mapsLink } from "@/lib/google";
 import { endModeLabel } from "@/lib/labels";
 import type { TimelineWarning } from "@/lib/timeline";
-import { formatDayLong, formatTime, sameLocalDay, toLocalInput } from "@/lib/time";
-import { addStep, deleteEvent, updateEvent } from "../actions";
+import { formatDateTime, formatDayLong, formatTime, sameLocalDay, toLocalInput } from "@/lib/time";
+import { requireMe } from "@/lib/session";
+import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
+import { AttendeeList } from "./attendees";
 import { StepRow } from "./step-row";
 
 export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">) {
@@ -24,11 +26,18 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
-  const { event, venue, timeline } = data;
-  const venues = await db
-    .select({ id: schema.venue.id, name: schema.venue.name })
-    .from(schema.venue)
-    .orderBy(asc(schema.venue.name));
+  const { event, venue, timeline, attendees, settings } = data;
+  const [venues, people, me] = await Promise.all([
+    db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
+    db
+      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
+      .from(schema.person)
+      .where(eq(schema.person.active, true))
+      .orderBy(asc(schema.person.role), asc(schema.person.name)),
+    requireMe(),
+  ]);
+  const attendeeIds = new Set(attendees.map((a) => a.person.id));
+  const others = people.filter((p) => !attendeeIds.has(p.id));
 
   const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
   const warningText = (w: TimelineWarning) =>
@@ -89,7 +98,19 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         </div>
       )}
 
-      <h2 className="mb-2 font-semibold">Menetrend</h2>
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="font-semibold">Menetrend</h2>
+        <form action={refreshRoutes} className="ml-auto">
+          <input type="hidden" name="id" value={event.id} />
+          <SubmitButton variant="outline">
+            <RefreshCw /> Menetidők frissítése
+          </SubmitButton>
+        </form>
+      </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
+        {event.routesNote && <span className="text-amber-700"> {event.routesNote}</span>}
+      </p>
       {timeline.preload && (
         <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
           <span className="font-medium capitalize">{formatDayLong(timeline.preload.start)}</span>
@@ -132,8 +153,16 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         </div>
       </details>
 
+      <AttendeeList
+        eventId={event.id}
+        attendees={attendees}
+        others={others}
+        arrivalBufferMin={settings.arrivalBufferMin}
+        meId={me.id}
+      />
+
       <p className="mt-6 rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
-        Hamarosan: autók és ülések, felvételek útközben, cuccok beosztása, személyes indulási idők.
+        Hamarosan: autók és ülések, felvételek útközben, cuccok beosztása.
       </p>
 
       <details className="mt-6 rounded-xl border">

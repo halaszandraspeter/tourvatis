@@ -15,6 +15,13 @@
       "when": 1797246706319,
       "tag": "0001_flashy_inertia",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797251598705,
+      "tag": "0002_perfect_joystick",
+      "breakpoints": true
     }
   ]
 }
