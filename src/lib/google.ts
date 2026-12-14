@@ -8,6 +8,21 @@ function key(): string {
   return k;
 }
 
+/** Error carrying Google's own message (e.g. "Places API (New) has not been used in project …"). */
+export class GoogleApiError extends Error {}
+
+async function fail(what: string, res: Response): Promise<never> {
+  const body = await res.text();
+  let msg = body.slice(0, 300);
+  try {
+    const j = JSON.parse(body) as { error?: { status?: string; message?: string } };
+    if (j.error) msg = `${j.error.status ?? res.status}: ${j.error.message ?? ""}`;
+  } catch {
+    /* not JSON */
+  }
+  throw new GoogleApiError(`${what} (${res.status}) – ${msg}`);
+}
+
 export type PlaceSuggestion = { placeId: string; text: string };
 
 /** Places API (New) autocomplete, biased to Hungary. */
@@ -22,7 +37,7 @@ export async function autocomplete(input: string, sessionToken?: string): Promis
       ...(sessionToken ? { sessionToken } : {}),
     }),
   });
-  if (!res.ok) throw new Error(`Places autocomplete failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) await fail("Places autocomplete", res);
   const json = (await res.json()) as {
     suggestions?: { placePrediction?: { placeId: string; text: { text: string } } }[];
   };
@@ -41,7 +56,7 @@ export async function placeDetails(placeId: string, sessionToken?: string): Prom
   const res = await fetch(url, {
     headers: { "X-Goog-Api-Key": key(), "X-Goog-FieldMask": "formattedAddress,location" },
   });
-  if (!res.ok) throw new Error(`Place details failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) await fail("Place details", res);
   const json = (await res.json()) as {
     formattedAddress: string;
     location: { latitude: number; longitude: number };

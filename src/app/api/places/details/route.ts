@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { placeDetails } from "@/lib/google";
+import { GoogleApiError, placeDetails } from "@/lib/google";
 import { requireAuth } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
@@ -11,6 +11,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await placeDetails(id, token));
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: "Cím részletei nem elérhetők" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof GoogleApiError ? e.message : "Google nem elérhető" }, { status: 502 });
   }
 }

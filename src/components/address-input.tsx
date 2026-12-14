@@ -32,6 +32,7 @@ export function AddressInput({
   );
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const token = useRef<string>("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ctrl = useRef<AbortController>(undefined);
@@ -51,7 +52,8 @@ export function AddressInput({
           `/api/places/autocomplete?q=${encodeURIComponent(q)}&token=${token.current}`,
           { signal: ctrl.current.signal },
         );
-        const json = (await res.json()) as { suggestions: Suggestion[] };
+        const json = (await res.json()) as { suggestions: Suggestion[]; error?: string };
+        setError(json.error ?? null);
         setSuggestions(json.suggestions);
         setOpen(true);
       } catch {
@@ -66,7 +68,12 @@ export function AddressInput({
     setText(s.text);
     const res = await fetch(`/api/places/details?id=${encodeURIComponent(s.placeId)}&token=${token.current}`);
     token.current = ""; // a billing session ends with the details call
-    if (!res.ok) return;
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(j.error ?? "A cím koordinátái nem kérhetők le");
+      return;
+    }
+    setError(null);
     const d = (await res.json()) as { address: string; lat: number; lng: number };
     setText(d.address);
     setCoords({ lat: d.lat, lng: d.lng });
@@ -115,6 +122,7 @@ export function AddressInput({
           ))}
         </ul>
       )}
+      {error && <p className="mt-1 text-xs break-words text-destructive">Google hiba: {error}</p>}
       {!googleEnabled && (
         <p className="mt-1 text-xs text-muted-foreground">
           Címkeresés kikapcsolva (nincs Google API kulcs) – a menetidő-számításhoz később kell koordináta.

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { autocomplete, hasGoogleKey } from "@/lib/google";
+import { autocomplete, GoogleApiError, hasGoogleKey } from "@/lib/google";
 import { requireAuth } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
@@ -12,6 +12,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ suggestions: await autocomplete(q, token) });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ suggestions: [], error: "Címkeresés nem elérhető" }, { status: 502 });
+    return NextResponse.json({ suggestions: [], error: e instanceof GoogleApiError ? e.message : "Google nem elérhető" }, { status: 502 });
   }
 }
