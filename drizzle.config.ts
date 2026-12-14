@@ -6,7 +6,8 @@ for (const path of [".env.development.local", ".env.local", ".env.development", 
   config({ path, quiet: true });
 }
 
-const url = process.env.DATABASE_URL;
+// Migrations prefer Neon's direct (unpooled) connection when available.
+const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 console.log(url ? `drizzle: using DATABASE_URL (${new URL(url).host})` : "drizzle: using local PGlite (./.pglite)");
 
 export default url
