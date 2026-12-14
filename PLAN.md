@@ -144,7 +144,7 @@ Mobile-first. *Napom* is the primary screen. Editing screens work on phones but 
 5. ✅ Car boards (outbound/return, pickups with Google-optimized order, mirror/reset, gear per car)
 6. ✅ Gear moves (event-generated + manual), projected location, pre-fill, move instructions
 7. ✅ Chained events (start from the previous venue or a custom address, pre-filled board)
-8. Napom view, change log
+8. ✅ Napom view (both trips, who rides with you, venue quick links, end of day, later gigs), change log (filters, day headers, links, per-event list)
 9. Deploy to Vercel
 
 ## Out of scope (v1)

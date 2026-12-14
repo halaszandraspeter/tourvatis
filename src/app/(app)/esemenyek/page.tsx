@@ -22,7 +22,15 @@ export default async function EventsPage() {
       key={event.id}
       href={`/esemenyek/${event.id}`}
       title={event.title}
-      meta={[formatDayLong(event.showStart), `koncert ${formatTime(event.showStart)}`, venue].filter(Boolean).join(" · ")}
+      meta={[
+        formatDayLong(event.showStart),
+        `koncert ${formatTime(event.showStart)}`,
+        venue,
+        event.startMode === "previous_event" ? "↪ folytatás az előzőből" : null,
+        event.endMode === "continue" ? "tovább megyünk →" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     />
   );
 

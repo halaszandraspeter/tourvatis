@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { loadEvent } from "@/lib/events";
+import { loadLog } from "@/lib/changelog";
 import { isUuid } from "@/lib/form-data";
 import { hasGoogleKey, mapsLink } from "@/lib/google";
 import { endModeLabel, startModeLabel } from "@/lib/labels";
@@ -30,7 +31,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const data = await loadEvent(id);
   if (!data) notFound();
   const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next } = data;
-  const [venues, people, me, earlier] = await Promise.all([
+  const [venues, people, me, earlier, log] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
@@ -44,6 +45,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       .where(and(lt(schema.event.showStart, event.showStart), ne(schema.event.id, event.id)))
       .orderBy(desc(schema.event.showStart))
       .limit(20),
+    loadLog({ entityId: id, limit: 8 }),
   ]);
   const attendeeIds = new Set(attendees.map((a) => a.person.id));
   const others = people.filter((p) => !attendeeIds.has(p.id));
@@ -210,6 +212,21 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         initialLeg={leg === "back" ? "back" : "out"}
         attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name }))}
       />
+
+      {log.rows.length > 0 && (
+        <section className="mt-6" data-testid="event-log">
+          <h2 className="mb-1 font-semibold">Legutóbbi változások</h2>
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {log.rows.map(({ log: l, actor }) => (
+              <li key={l.id}>
+                <span className="text-muted-foreground tabular-nums">{formatDateTime(l.at)}</span>{" "}
+                <span className="font-medium">{actor ?? "?"}</span>: {l.summary}
+              </li>
+            ))}
+          </ul>
+          {log.more && <Link href="/naplo?mi=esemenyek" className="text-sm underline">Teljes napló</Link>}
+        </section>
+      )}
 
       <details className="mt-6 rounded-xl border">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
