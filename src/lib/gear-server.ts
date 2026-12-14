@@ -46,12 +46,15 @@ export async function regenerateEventMoves(
 
 /** Where every bundle will be when this event's packing starts (ignoring the event's own moves). */
 export async function projectedLocations(eventId: string): Promise<{ at: Date | null; locs: Map<string, Loc> }> {
-  const [ev] = await db.select().from(schema.event).where(eq(schema.event.id, eventId));
+  const [[ev], steps, moves, homes] = await Promise.all([
+    db.select().from(schema.event).where(eq(schema.event.id, eventId)),
+    db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
+    allMoves(),
+    bundleHomes(),
+  ]);
   if (!ev) return { at: null, locs: new Map() };
-  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
   const timeline = computeTimeline(ev, steps, { out: ev.driveOutMin, back: ev.driveBackMin });
   const at = loadTime(timeline.steps, ev.preloadStart) ?? ev.showStart;
-  const [moves, homes] = await Promise.all([allMoves(), bundleHomes()]);
   const locs = new Map<string, Loc>();
   for (const [bundleId, home] of homes) {
     locs.set(bundleId, locationAt(bundleId, moves, home, at, { strict: true, excludeEventId: eventId }));

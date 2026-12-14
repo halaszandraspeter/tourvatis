@@ -17,7 +17,7 @@ export const roles = Object.keys(roleLabel) as Role[];
 
 export const stepKindLabel = {
   meet: "Gyülekező",
-  load: "Bepakolás a próbateremben",
+  load: "Bepakolás az autókba",
   drive_out: "Utazás a helyszínre",
   load_in: "Behordás, színpadépítés",
   soundcheck: "Hangpróba",
@@ -52,7 +52,7 @@ export const startModeLabel = {
 
 /** Default steps for a new template. Drive durations are estimates until computed from the map. */
 export const DEFAULT_TEMPLATE_STEPS: { kind: StepKind; label: string; durationMin: number; bufferMin: number }[] = [
-  { kind: "meet", label: "Gyülekező a próbateremben", durationMin: 15, bufferMin: 0 },
+  { kind: "meet", label: "Gyülekező", durationMin: 15, bufferMin: 0 },
   { kind: "load", label: "Bepakolás az autókba", durationMin: 30, bufferMin: 0 },
   { kind: "drive_out", label: "Utazás a helyszínre", durationMin: 60, bufferMin: 15 },
   { kind: "load_in", label: "Behordás, színpadépítés", durationMin: 45, bufferMin: 0 },

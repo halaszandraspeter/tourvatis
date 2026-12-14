@@ -50,6 +50,13 @@
       "when": 1797257663760,
       "tag": "0006_rapid_wendell_vaughn",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797262693195,
+      "tag": "0007_tranquil_beast",
+      "breakpoints": true
     }
   ]
 }

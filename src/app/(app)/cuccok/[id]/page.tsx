@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
+import { DateTime24 } from "@/components/datetime24";
 import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { locFromRow } from "@/lib/gear";
@@ -62,7 +63,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
             </NativeSelect>
           </Field>
           <Field label="Mikor?" htmlFor="at" hint="Üresen hagyva: most">
-            <Input id="at" name="at" type="datetime-local" />
+            <DateTime24 id="at" name="at" />
           </Field>
           <Field label="Megjegyzés" htmlFor="note">
             <Input id="note" name="note" placeholder="pl. javításra vitte" />

@@ -6,7 +6,7 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { addressShape, checkbox, isUuid, optText, parseForm } from "@/lib/form-data";
+import { addressShape, checkbox, isUuid, optNumber, optText, parseForm } from "@/lib/form-data";
 import { travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
 import { copyBoardFromEvent, mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
@@ -124,6 +124,10 @@ const UpdateEvent = z
     previousEventId: optUuid.catch(null),
     /** custom start point (the AddressInput posts address / lat / lng) */
     ...addressShape,
+    parkingAddress: optText,
+    parkingLat: optNumber,
+    parkingLng: optNumber,
+    parkingNotes: optText,
     preload: checkbox,
     preloadStart: z.string().catch(""),
     preloadDurationMin: z.coerce.number().int().min(0).max(600).catch(45),
@@ -158,6 +162,10 @@ const UpdateEvent = z
       startAddress: custom ? v.address : null,
       startLat: custom ? v.lat : null,
       startLng: custom ? v.lng : null,
+      parkingAddress: v.parkingAddress,
+      parkingLat: v.parkingAddress ? v.parkingLat : null,
+      parkingLng: v.parkingAddress ? v.parkingLng : null,
+      parkingNotes: v.parkingNotes,
       preloadStart,
       preloadDurationMin: v.preload ? v.preloadDurationMin : null,
       notes: v.notes,
@@ -188,6 +196,7 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
       : values.startMode === "custom" ? `indulás innen: ${values.startAddress}`
       : "indulás az előző esemény helyszínéről",
     );
+  if (before.parkingAddress !== values.parkingAddress || before.parkingNotes !== values.parkingNotes) changes.push("parkolás");
   if (before.endMode !== values.endMode) changes.push(values.endMode === "continue" ? "tovább megyünk" : "vissza a próbaterembe");
   await recomputeEvent(id);
   await logChange("event", id, `${values.title}: ${changes.length ? changes.join(", ") : "adatok módosítva"}`);

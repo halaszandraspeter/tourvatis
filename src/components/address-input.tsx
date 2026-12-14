@@ -3,11 +3,13 @@
 import { useRef, useState } from "react";
 import { MapPin, MapPinOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { AUTOSAVE_EVENT } from "@/components/autosave-form";
 
 type Suggestion = { placeId: string; text: string };
 
 /**
- * Address text + hidden lat/lng (form names: address, lat, lng).
+ * Address text + hidden lat/lng (form names: address, lat, lng; with `prefix`: <prefix>Address, <prefix>Lat, <prefix>Lng).
  * With Google enabled, typing shows Places suggestions; picking one fills coordinates.
  * Editing the text by hand afterwards clears the coordinates.
  */
@@ -18,6 +20,7 @@ export function AddressInput({
   defaultLng,
   googleEnabled,
   placeholder = "Cím",
+  prefix,
 }: {
   id?: string;
   defaultAddress?: string | null;
@@ -25,15 +28,23 @@ export function AddressInput({
   defaultLng?: number | null;
   googleEnabled: boolean;
   placeholder?: string;
+  /** Field-name prefix, for several addresses in one form. */
+  prefix?: string;
 }) {
+  const names = prefix
+    ? { address: `${prefix}Address`, lat: `${prefix}Lat`, lng: `${prefix}Lng` }
+    : { address: "address", lat: "lat", lng: "lng" };
   const [text, setText] = useState(defaultAddress ?? "");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
     defaultLat != null && defaultLng != null ? { lat: defaultLat, lng: defaultLng } : null,
   );
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
+  /** Keyboard-highlighted suggestion (−1: none). */
+  const [active, setActive] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const token = useRef<string>("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ctrl = useRef<AbortController>(undefined);
 
@@ -55,6 +66,7 @@ export function AddressInput({
         const json = (await res.json()) as { suggestions: Suggestion[]; error?: string };
         setError(json.error ?? null);
         setSuggestions(json.suggestions);
+        setActive(-1);
         setOpen(true);
       } catch {
         /* aborted or offline */
@@ -77,15 +89,43 @@ export function AddressInput({
     const d = (await res.json()) as { address: string; lat: number; lng: number };
     setText(d.address);
     setCoords({ lat: d.lat, lng: d.lng });
+    // Let an autosaving form know (after React has written the new hidden values).
+    setTimeout(() => inputRef.current?.dispatchEvent(new CustomEvent(AUTOSAVE_EVENT, { bubbles: true })), 0);
   }
 
   return (
     <div className="relative">
       <div className="relative">
         <Input
+          ref={inputRef}
           id={id}
-          name="address"
+          name={names.address}
           value={text}
+          role="combobox"
+          aria-expanded={open && suggestions.length > 0}
+          aria-autocomplete="list"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={active >= 0 ? `${id}-opt-${active}` : undefined}
+          onKeyDown={(e) => {
+            const visible = open && suggestions.length > 0;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              if (!suggestions.length) return;
+              e.preventDefault();
+              if (!visible) {
+                setOpen(true);
+                setActive(e.key === "ArrowDown" ? 0 : suggestions.length - 1);
+                return;
+              }
+              const step = e.key === "ArrowDown" ? 1 : -1;
+              setActive((a) => (a + step + suggestions.length) % suggestions.length);
+            } else if (e.key === "Enter" && visible && active >= 0) {
+              e.preventDefault(); // pick instead of submitting the form
+              pick(suggestions[active]);
+            } else if (e.key === "Escape" && visible) {
+              e.preventDefault();
+              setOpen(false);
+            }
+          }}
           autoComplete="off"
           placeholder={placeholder}
           className="pr-8"
@@ -104,15 +144,17 @@ export function AddressInput({
           {coords ? <MapPin className="size-4 text-emerald-600" /> : <MapPinOff className="size-4" />}
         </span>
       </div>
-      <input type="hidden" name="lat" value={coords?.lat ?? ""} />
-      <input type="hidden" name="lng" value={coords?.lng ?? ""} />
+      <input type="hidden" name={names.lat} value={coords?.lat ?? ""} />
+      <input type="hidden" name={names.lng} value={coords?.lng ?? ""} />
       {open && suggestions.length > 0 && (
-        <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border bg-popover text-sm shadow-md">
-          {suggestions.map((s) => (
-            <li key={s.placeId}>
+        <ul id={`${id}-list`} role="listbox" className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border bg-popover text-sm shadow-md">
+          {suggestions.map((s, i) => (
+            <li key={s.placeId} id={`${id}-opt-${i}`} role="option" aria-selected={i === active}>
               <button
                 type="button"
-                className="w-full px-3 py-2 text-left hover:bg-muted"
+                tabIndex={-1}
+                className={cn("w-full px-3 py-2 text-left hover:bg-muted", i === active && "bg-muted")}
+                onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(s)}
               >

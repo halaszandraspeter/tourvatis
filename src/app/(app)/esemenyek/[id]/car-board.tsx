@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -24,11 +24,74 @@ type Leg = "out" | "back";
 type Person = { personId: string; name: string };
 type Move =
   | { kind: "person"; personId: string; to: { eventCarId: string; role: "driver" | "passenger" } | null }
-  | { kind: "bundle"; bundleId: string; to: string | null };
+  | { kind: "bundle"; bundleId: string; to: string | null }
+  | { kind: "clearDriver"; eventCarId: string }
+  | { kind: "removeCar"; eventCarId: string }
+  | { kind: "addCar"; carId: string }
+  | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute" };
 
-/** Optimistic version of the server's placePerson / placeBundle. */
+/** The optimistic counterpart of a board form submission (null: wait for the server). */
+function moveOf(f: Record<string, string>): Move | null {
+  switch (f.op) {
+    case "placePerson":
+      return { kind: "person", personId: f.personId, to: f.eventCarId ? { eventCarId: f.eventCarId, role: f.role === "driver" ? "driver" : "passenger" } : null };
+    case "setDriver":
+      return f.personId ? { kind: "person", personId: f.personId, to: { eventCarId: f.eventCarId, role: "driver" } } : { kind: "clearDriver", eventCarId: f.eventCarId };
+    case "placeBundle":
+      return f.bundleId ? { kind: "bundle", bundleId: f.bundleId, to: f.eventCarId || null } : null;
+    case "removeCar":
+      return { kind: "removeCar", eventCarId: f.eventCarId };
+    case "addCar":
+      return f.carId ? { kind: "addCar", carId: f.carId } : null;
+    case "setStop":
+      return { kind: "setStop", seatId: f.seatId, stop: f.stop as "none" | "home" | "enroute" };
+    default:
+      return null;
+  }
+}
+
+/** Optimistic version of the server's board operations (times are refreshed by the server). */
 function applyMove(board: Board, m: Move): Board {
   const cars = board.cars.map((c) => ({ ...c, passengers: [...c.passengers], bundles: [...c.bundles] }));
+  if (m.kind === "clearDriver") {
+    const c = cars.find((x) => x.eventCarId === m.eventCarId);
+    if (!c?.driver) return board;
+    const pool = [...board.poolPeople, c.driver];
+    c.driver = null;
+    return { ...board, cars, poolPeople: pool };
+  }
+  if (m.kind === "removeCar") {
+    const c = cars.find((x) => x.eventCarId === m.eventCarId);
+    if (!c) return board;
+    return {
+      ...board,
+      cars: cars.filter((x) => x !== c),
+      poolPeople: [...board.poolPeople, ...(c.driver ? [c.driver] : []), ...c.passengers.map((p) => ({ personId: p.personId, name: p.name }))],
+      poolBundles: [...board.poolBundles, ...c.bundles.map((b) => ({ bundleId: b.bundleId, name: b.name }))],
+    };
+  }
+  if (m.kind === "addCar") {
+    const info = board.availableCars.find((c) => c.carId === m.carId);
+    if (!info) return board;
+    const placeholder: BoardCar = {
+      eventCarId: `tmp-${m.carId}`,
+      carId: m.carId,
+      plate: info.plate,
+      model: null,
+      seats: 0,
+      driver: null,
+      direct: false,
+      passengers: [],
+      bundles: [],
+      schedule: { carId: m.carId, start: null, end: null, practiceRoomAt: null, stops: [] },
+      routeNote: null,
+    };
+    return { ...board, cars: [...cars, placeholder], availableCars: board.availableCars.filter((c) => c.carId !== m.carId) };
+  }
+  if (m.kind === "setStop") {
+    for (const c of cars) c.passengers = c.passengers.map((p) => (p.seatId === m.seatId ? { ...p, stop: m.stop, at: null } : p));
+    return { ...board, cars };
+  }
   if (m.kind === "person") {
     let person: Person | undefined = board.poolPeople.find((p) => p.personId === m.personId);
     for (const c of cars) {
@@ -76,10 +139,26 @@ function fd(fields: Record<string, string>) {
   return f;
 }
 
-/** A select that submits its form on change (forms post `boardFormAction`). */
+/** Runs a board operation optimistically (provided by BoardView). */
+const RunContext = createContext<((fields: Record<string, string>) => void) | null>(null);
+
+/**
+ * A board operation form. With JavaScript it runs optimistically through BoardView (the board
+ * changes at once, times follow when the server answers); without, it posts `boardFormAction`.
+ */
 function OpForm({ fields, children, className }: { fields: Record<string, string>; children: ReactNode; className?: string }) {
+  const run = useContext(RunContext);
   return (
-    <form action={boardFormAction} className={className}>
+    <form
+      action={boardFormAction}
+      className={className}
+      onSubmit={(e) => {
+        if (!run) return;
+        e.preventDefault();
+        const data = Object.fromEntries([...new FormData(e.currentTarget).entries()].map(([k, v]) => [k, String(v)]));
+        run(data);
+      }}
+    >
       {Object.entries(fields).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
@@ -121,6 +200,14 @@ function Drop({ id, children, className }: { id: string; children: ReactNode; cl
 const t = (d: Date | null) => (d ? formatTime(d) : "?");
 
 function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Board; eventId: string; attending: Person[] }) {
+  if (car.eventCarId.startsWith("tmp-")) {
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border p-3 opacity-60">
+        <div className="font-mono font-semibold tracking-wide">{car.plate}</div>
+        <div className="text-xs text-muted-foreground">Hozzáadás…</div>
+      </div>
+    );
+  }
   const used = car.passengers.length + (car.driver ? 1 : 0);
   const leg = board.leg;
   const s = car.schedule;
@@ -165,25 +252,27 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
       <div className="flex flex-col gap-1.5">
         {car.passengers.map((p) => (
           <Chip key={p.personId} id={`person:${p.personId}`}>
-            <User className="size-4 shrink-0" />
-            <span className="flex-1 truncate">
-              {p.name}
-              {p.stop !== "none" && <span className="ml-1 font-mono text-xs text-muted-foreground tabular-nums">{t(p.at)}</span>}
-            </span>
-            {!p.seatId.startsWith("tmp-") && (
-              <OpForm fields={{ op: "setStop", seatId: p.seatId }}>
-                <AutoSelect name="stop" defaultValue={p.stop} key={p.stop} className="h-7 w-auto text-xs" aria-label="Hol száll be/ki">
-                  {(["none", "home", "enroute"] as const).map((k) => (
-                    <option key={k} value={k}>{stopLabel[leg][k]}</option>
-                  ))}
-                </AutoSelect>
-              </OpForm>
-            )}
-            <OpForm fields={{ op: "placePerson", eventId, leg, personId: p.personId, eventCarId: "" }}>
-              <Button type="submit" variant="ghost" size="icon-xs" aria-label="Kivétel">
-                <X />
-              </Button>
-            </OpForm>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <User className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                {p.stop !== "none" && <span className="font-mono text-xs text-muted-foreground tabular-nums">{t(p.at)}</span>}
+                <OpForm fields={{ op: "placePerson", eventId, leg, personId: p.personId, eventCarId: "" }}>
+                  <Button type="submit" variant="ghost" size="icon-xs" aria-label={`${p.name} kivétele`}>
+                    <X />
+                  </Button>
+                </OpForm>
+              </div>
+              {!p.seatId.startsWith("tmp-") && (
+                <OpForm fields={{ op: "setStop", seatId: p.seatId }}>
+                  <AutoSelect name="stop" defaultValue={p.stop} key={p.stop} className="h-7 text-xs" aria-label={`${p.name}: hol száll be/ki`}>
+                    {(["none", "home", "enroute"] as const).map((k) => (
+                      <option key={k} value={k}>{stopLabel[leg][k]}</option>
+                    ))}
+                  </AutoSelect>
+                </OpForm>
+              )}
+            </div>
           </Chip>
         ))}
         {board.poolPeople.length > 0 && (
@@ -245,7 +334,7 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
 
 function BoardView({ board: serverBoard, eventId, attending }: { board: Board; eventId: string; attending: Person[] }) {
   const [board, addMove] = useOptimistic(serverBoard, applyMove);
-  const [, startTransition] = useTransition();
+  const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -267,15 +356,23 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
       move = { kind: "bundle", bundleId: id, to };
       fields = { op: "placeBundle", eventId, leg: board.leg, bundleId: id, eventCarId: to ?? "" };
     }
+    run(fields, move);
+  }
+
+  function run(fields: Record<string, string>, move: Move | null = moveOf(fields)) {
     startTransition(async () => {
-      addMove(move);
+      if (move) addMove(move);
       const res = await boardAction(fd(fields));
       setError(res.error ?? null);
     });
   }
 
   return (
+    <RunContext.Provider value={run}>
     <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+      <p className={cn("mb-1 h-4 text-xs text-muted-foreground transition-opacity", pending ? "opacity-100" : "opacity-0")} aria-live="polite">
+        {pending ? "Mentés, menetidők számolása…" : ""}
+      </p>
       {error && <p className="mb-2 text-sm text-destructive">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {board.cars.map((c) => (
@@ -333,6 +430,7 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
         </div>
       )}
     </DndContext>
+    </RunContext.Provider>
   );
 }
 

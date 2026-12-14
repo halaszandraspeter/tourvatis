@@ -159,6 +159,11 @@ export const event = pgTable("event", {
   startAddress: text("start_address"),
   startLat: doublePrecision("start_lat"),
   startLng: doublePrecision("start_lng"),
+  /** Where the cars park at the venue (Google address) and how to get in. Notes fall back to the venue's. */
+  parkingAddress: text("parking_address"),
+  parkingLat: doublePrecision("parking_lat"),
+  parkingLng: doublePrecision("parking_lng"),
+  parkingNotes: text("parking_notes"),
   /** Optional packing at the practice room on an earlier day. */
   preloadStart: timestamp("preload_start", { withTimezone: true }),
   preloadDurationMin: integer("preload_duration_min"),

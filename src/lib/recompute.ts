@@ -215,13 +215,12 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
       else if (!driverOrigin && routingEnabled()) note ??= "A sofőrnek nincs címe koordinátával.";
       if (note) carNotes.push(note);
 
-      await db.update(schema.eventCar).set({ segAMin, segBMin, routeNote: note }).where(eq(schema.eventCar.id, c.id));
-      for (const s of carSeats) {
-        await db
-          .update(schema.eventSeat)
-          .set({ offsetMin: offsets.get(s.id) ?? null, sort: s.sort })
-          .where(eq(schema.eventSeat.id, s.id));
-      }
+      await Promise.all([
+        db.update(schema.eventCar).set({ segAMin, segBMin, routeNote: note }).where(eq(schema.eventCar.id, c.id)),
+        ...carSeats.map((s) =>
+          db.update(schema.eventSeat).set({ offsetMin: offsets.get(s.id) ?? null, sort: s.sort }).where(eq(schema.eventSeat.id, s.id)),
+        ),
+      ]);
       planCars.push({
         id: c.id,
         leg: c.leg,

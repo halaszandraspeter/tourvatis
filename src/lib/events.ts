@@ -152,7 +152,9 @@ export async function loadEvent(id: string) {
             }
             instructions.push(`${name}: ${nameLoc(loc)} → ${info.car.plate}`);
             return { bundleId: b.bundleId, name, hint: `innen: ${nameLoc(loc)}`, warn: true };
-          }),
+          })
+          // Same order on both legs, whatever order they were put in.
+          .sort((x, y) => x.name.localeCompare(y.name, "hu")),
         schedule,
         routeNote: c.routeNote,
       };

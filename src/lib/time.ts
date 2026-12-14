@@ -47,7 +47,7 @@ export function parseLocalDateTime(value: string): Date | null {
  * (same day, previous day or next day). Lets a time-only input work across midnight.
  */
 export function resolveNearTime(hhmm: string, near: Date): Date | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  const m = /^(\d{1,2}):(\d{2})$/.exec(normalizeTime(hhmm) ?? "");
   if (!m) return null;
   const h = Number(m[1]);
   const mi = Number(m[2]);
@@ -74,3 +74,17 @@ export function formatDuration(min: number) {
 export function daysAgo(n: number) {
   return new Date(Date.now() - n * 86400_000);
 }
+
+/** "2000", "20.00", "20", "8:5" → "20:00" / "08:05"; null if not a time. */
+export function normalizeTime(v: string): string | null {
+  const s = v.trim().replace(/[.,h ]/g, ":");
+  let m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+  if (!m && /^\d{3,4}$/.test(s)) m = /^(\d{1,2})(\d{2})$/.exec(s);
+  if (!m && /^\d{1,2}$/.test(s)) m = [s, s, "0"] as unknown as RegExpExecArray;
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+

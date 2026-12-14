@@ -142,3 +142,12 @@ describe("chained start", () => {
     expect(normal.steps.find((s) => s.kind === "load")?.skipReason).toBeNull();
   });
 });
+
+describe("normalizeTime", () => {
+  it("accepts common ways of typing a 24h time", async () => {
+    const { normalizeTime } = await import("./time");
+    expect(["20:00", "2000", "20.00", "20", "8:5", "0805", "24:00", "ab"].map(normalizeTime)).toEqual([
+      "20:00", "20:00", "20:00", "20:00", "08:05", "08:05", null, null,
+    ]);
+  });
+});

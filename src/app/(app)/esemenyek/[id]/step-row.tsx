@@ -2,6 +2,7 @@ import { Pin, PinOff, Trash2 } from "lucide-react";
 import { ActionForm, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Time24 } from "@/components/datetime24";
 import { skipReasonLabel } from "@/lib/labels";
 import { isDrive, type ComputedStep } from "@/lib/timeline";
 import { formatDuration, formatTime } from "@/lib/time";
@@ -48,7 +49,7 @@ export function StepRow({ step, warning }: { step: ComputedStep; warning?: strin
                 htmlFor={`time-${step.id}`}
                 hint={isShow ? "Az esemény adatainál módosítható." : "Átírva rögzül."}
               >
-                <Input id={`time-${step.id}`} name="time" type="time" defaultValue={shown} disabled={isShow || skipped} />
+                <Time24 id={`time-${step.id}`} name="time" defaultValue={shown} disabled={isShow || skipped} />
               </Field>
               <Field label={isDrive(step.kind) ? "Becsült menetidő (ha nincs számolt)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
                 <Input id={`dur-${step.id}`} name="durationMin" type="number" min={0} defaultValue={step.durationMin} />

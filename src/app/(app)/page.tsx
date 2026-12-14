@@ -1,15 +1,17 @@
 import Link from "next/link";
-import { ArrowRight, Car, CheckCircle2, Circle, ExternalLink, Package, Phone } from "lucide-react";
+import { ArrowRight, Car, CheckCircle2, Circle, ExternalLink, MapPin, Package, Phone } from "lucide-react";
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
 import { VenueWeather } from "@/components/weather";
+import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { mapsLink } from "@/lib/google";
 import { getSettings } from "@/lib/settings";
 import { requireMe } from "@/lib/session";
 import { loadEvent, upcomingCutoff, type Board } from "@/lib/events";
 import { formatDayLong, formatDayShort, formatTime } from "@/lib/time";
+import type { BoardSeat } from "@/lib/events";
 
 /** The car I'm in on a leg, with my role and who else is in it. */
 function myCar(board: Board, meId: string) {
@@ -24,6 +26,40 @@ function myCar(board: Board, meId: string) {
     }
   }
   return null;
+}
+
+/** The driver's stops: pick-ups on the way there, drop-offs on the way back, in driving order. */
+function StopList({ title, seats, testId }: { title: string; seats: BoardSeat[]; testId: string }) {
+  const stops = seats
+    .filter((p) => p.stop !== "none")
+    .sort((x, y) => (x.at?.getTime() ?? Infinity) - (y.at?.getTime() ?? Infinity));
+  if (!stops.length) return null;
+  return (
+    <div className="rounded-lg border p-3" data-testid={testId}>
+      <div className="mb-1 text-xs font-medium text-muted-foreground uppercase">{title}</div>
+      <ol className="flex flex-col gap-1.5 text-sm">
+        {stops.map((p) => (
+          <li key={p.seatId} className="flex gap-2">
+            <span className="w-12 shrink-0 font-mono font-semibold tabular-nums">{p.at ? formatTime(p.at) : "?"}</span>
+            <div className="min-w-0">
+              <div className="font-medium">{p.name}</div>
+              {p.stop === "home" && p.address ? (
+                <Link
+                  href={mapsLink({ address: p.address })}
+                  target="_blank"
+                  className="flex items-center gap-1 text-muted-foreground underline-offset-2 hover:underline"
+                >
+                  <MapPin className="size-3 shrink-0" /> {p.address}
+                </Link>
+              ) : (
+                <div className="text-muted-foreground">{p.stop === "enroute" ? "útközben" : "nincs cím megadva"}</div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 export default async function MyDayPage() {
@@ -112,6 +148,9 @@ export default async function MyDayPage() {
             </div>
           )}
 
+          {out?.driving && <StopList title="Felveszed" seats={out.car.passengers} testId="my-pickups" />}
+          {back?.driving && <StopList title="Visszaúton kiteszed" seats={back.car.passengers} testId="my-dropoffs" />}
+
           {going && (out || back || bring.length > 0) && (
             <div className="flex flex-col gap-1.5 text-sm">
               {out && (
@@ -166,7 +205,7 @@ export default async function MyDayPage() {
           {venue && (
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">
               {venue.address && <div className="text-muted-foreground">{venue.address}</div>}
-              {venue.parkingNotes && <div><span className="font-medium">Parkolás:</span> {venue.parkingNotes}</div>}
+              <ParkingInfo event={nextEvent.event} venue={venue} />
               <div className="flex flex-wrap gap-2">
                 {venue.address && (
                   <Link href={mapsLink(venue)} target="_blank" className={buttonVariants({ variant: "outline", size: "sm" })}>

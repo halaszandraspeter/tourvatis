@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
+import { DateTime24 } from "@/components/datetime24";
 import { daysAgo, formatDateTime, toLocalInput } from "@/lib/time";
 import { createEvent } from "../actions";
 
@@ -42,7 +43,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
             </NativeSelect>
           </Field>
           <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
-            <Input id="showStart" name="showStart" type="datetime-local" defaultValue={suggested} required />
+            <DateTime24 id="showStart" name="showStart" defaultValue={suggested} required />
           </Field>
           <Field label="Sablon" htmlFor="templateId">
             <NativeSelect id="templateId" name="templateId" defaultValue={templates[0].id}>

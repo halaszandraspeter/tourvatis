@@ -39,7 +39,9 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
     return new Map(t.steps.map((s) => [s.id, s]));
   }, [rows, endMode]);
 
-  const payload = JSON.stringify(rows.map(({ kind, label, durationMin, bufferMin }) => ({ kind, label, durationMin, bufferMin })));
+  // Only "Egyéb" steps have their own name; the others are named after their type.
+  const labelOf = (r: EditorStep) => (r.kind === "custom" ? r.label : stepKindLabel[r.kind]);
+  const payload = JSON.stringify(rows.map((r) => ({ kind: r.kind, label: labelOf(r), durationMin: r.durationMin, bufferMin: r.bufferMin })));
 
   return (
     <div className="flex flex-col gap-2">
@@ -56,12 +58,17 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                 <span className="w-12 shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
                   {p?.start ? formatTime(p.start) : "–"}
                 </span>
-                <Input
-                  aria-label="Lépés neve"
-                  value={r.label}
-                  onChange={(e) => update(r.key, { label: e.target.value })}
-                  className="flex-1"
-                />
+                {r.kind === "custom" ? (
+                  <Input
+                    aria-label="Lépés neve"
+                    value={r.label}
+                    placeholder="pl. Vacsora"
+                    onChange={(e) => update(r.key, { label: e.target.value })}
+                    className="flex-1"
+                  />
+                ) : (
+                  <span className={cn("flex-1 truncate", r.kind === "show" && "font-semibold")}>{stepKindLabel[r.kind]}</span>
+                )}
                 <Button type="button" variant="ghost" size="icon" aria-label="Fel" onClick={() => move(i, -1)} disabled={i === 0}>
                   <ArrowUp />
                 </Button>
@@ -82,7 +89,11 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                 <NativeSelect
                   aria-label="Típus"
                   value={r.kind}
-                  onChange={(e) => update(r.key, { kind: e.target.value as StepKind })}
+                  onChange={(e) => {
+                    const kind = e.target.value as StepKind;
+                    // Switching to "Egyéb" starts from the current type's name, ready to edit.
+                    update(r.key, kind === "custom" && r.kind !== "custom" ? { kind, label: stepKindLabel[r.kind] } : { kind });
+                  }}
                   className="w-auto"
                 >
                   {stepKinds.map((k) => (

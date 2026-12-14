@@ -8,8 +8,11 @@ import { AddressInput } from "@/components/address-input";
 import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { VenueWeather } from "@/components/weather";
+import { AutoSaveForm } from "@/components/autosave-form";
+import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateTime24 } from "@/components/datetime24";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { loadEvent } from "@/lib/events";
@@ -81,7 +84,6 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
               <Link href={`/helyszinek/${venue.id}`} className="font-medium underline-offset-2 hover:underline">{venue.name}</Link>
               {venue.address && <span className="text-muted-foreground"> · {venue.address}</span>}
             </div>
-            {venue.parkingNotes && <div><span className="font-medium">Parkolás:</span> {venue.parkingNotes}</div>}
             {venue.notes && <div className="text-muted-foreground">{venue.notes}</div>}
             <div className="flex flex-wrap gap-2 pt-1">
               {venue.address && (
@@ -99,6 +101,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         ) : (
           <div className="text-muted-foreground">Nincs helyszín megadva.</div>
         )}
+        <ParkingInfo event={event} venue={venue} />
         {event.notes && <div className="whitespace-pre-line">{event.notes}</div>}
         <VenueWeather venue={venue} steps={timeline.steps} className="border-t pt-2" />
         {(start.mode !== "practice_room" || next.length > 0) && (
@@ -235,14 +238,14 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <Settings2 className="size-4" /> Esemény adatai
         </summary>
         <div className="border-t p-3">
-          <ActionForm action={updateEvent}>
+          <AutoSaveForm action={updateEvent}>
             <input type="hidden" name="id" value={event.id} />
             <Field label="Név" htmlFor="title">
               <Input id="title" name="title" defaultValue={event.title} required />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Koncert kezdete" htmlFor="showStart">
-                <Input id="showStart" name="showStart" type="datetime-local" defaultValue={toLocalInput(event.showStart)} required />
+                <DateTime24 id="showStart" name="showStart" defaultValue={toLocalInput(event.showStart)} required />
               </Field>
               <Field label="Helyszín" htmlFor="venueId">
                 <NativeSelect id="venueId" name="venueId" defaultValue={event.venueId ?? ""}>
@@ -253,6 +256,26 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
                 </NativeSelect>
               </Field>
             </div>
+            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
+              <Field label="Parkolás helye" htmlFor="parking" hint="Google-címként, hogy térképen megnyíljon.">
+                <AddressInput
+                  id="parking"
+                  prefix="parking"
+                  defaultAddress={event.parkingAddress}
+                  defaultLat={event.parkingLat}
+                  defaultLng={event.parkingLng}
+                  googleEnabled={hasGoogleKey()}
+                  placeholder="Parkoló címe"
+                />
+              </Field>
+              <Field
+                label="Parkolási megjegyzés"
+                htmlFor="parkingNotes"
+                hint={venue?.parkingNotes ? `Üresen hagyva a helyszínét mutatjuk: „${venue.parkingNotes}”` : undefined}
+              >
+                <Textarea id="parkingNotes" name="parkingNotes" defaultValue={event.parkingNotes ?? ""} placeholder="pl. hátsó kapu, csengess a portán" />
+              </Field>
+            </fieldset>
             <Field label="A nap vége" htmlFor="endMode">
               <NativeSelect id="endMode" name="endMode" defaultValue={event.endMode}>
                 <option value="return">{endModeLabel.return}</option>
@@ -293,7 +316,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Mikor" htmlFor="preloadStart">
-                  <Input id="preloadStart" name="preloadStart" type="datetime-local" defaultValue={toLocalInput(event.preloadStart)} />
+                  <DateTime24 id="preloadStart" name="preloadStart" defaultValue={toLocalInput(event.preloadStart)} />
                 </Field>
                 <Field label="Időtartam (perc)" htmlFor="preloadDurationMin">
                   <Input id="preloadDurationMin" name="preloadDurationMin" type="number" min={0} defaultValue={event.preloadDurationMin ?? 45} />
@@ -304,7 +327,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
             <Field label="Megjegyzés" htmlFor="notes">
               <Textarea id="notes" name="notes" defaultValue={event.notes ?? ""} />
             </Field>
-          </ActionForm>
+          </AutoSaveForm>
           <Separator className="my-4" />
           <DeleteForm action={deleteEvent} id={event.id} confirmText={`Biztosan törlöd: ${event.title}?`} />
         </div>
