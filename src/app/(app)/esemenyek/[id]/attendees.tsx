@@ -70,7 +70,11 @@ export function AttendeeList({
                 )}
                 {a.ep.attending && a.plan.kind === "pickup" && (
                   <p className="px-3 pb-2 text-sm text-muted-foreground">
-                    {a.leaveAt ? `Legyen kész ${formatTime(a.leaveAt)}-kor` : "Felvételi idő még nincs számolva"} ({a.origin ?? "?"}): {a.car?.driverName ?? "?"} veszi fel ({a.car?.plate}).
+                    {a.leaveAt
+                      ? `Legyen kész ${formatTime(a.leaveAt)}-kor`
+                      : (a.ep.originLat ?? a.person.lat) == null
+                        ? "Felvételi idő nem számolható: a címnek nincs koordinátája (válaszd ki a javaslatok közül)"
+                        : "Felvételi idő még nincs számolva"} ({a.origin ?? "?"}): {a.car?.driverName ?? "?"} veszi fel ({a.car?.plate}).
                   </p>
                 )}
                 {a.ep.attending && (a.plan.kind === "self" || a.plan.kind === "passenger") && (

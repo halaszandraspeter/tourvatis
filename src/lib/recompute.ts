@@ -159,22 +159,22 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
       let segBMin: number | null = null;
       let note: string | null = null;
 
-      const stopPoints = (list: typeof carSeats) => {
-        const pts = list.map((s) => originOf(s.personId));
-        return pts.every(Boolean) ? (pts as LatLng[]) : null;
-      };
+      const unlocated = new Set<string>();
       const run = async (
-        list: typeof carSeats,
+        all: typeof carSeats,
         origin: LatLng | null,
         destination: LatLng | null,
         departAt: Date | null,
       ): Promise<number | null> => {
         if (!routingEnabled() || !origin || !destination) return null;
-        const wps = stopPoints(list);
-        if (!wps) {
-          note = "Valamelyik felvett utasnak nincs címe koordinátával.";
-          return null;
-        }
+        // A stop without coordinates must not break the whole car: route around it,
+        // only that person's time stays unknown (named in the car's note).
+        const list = all.filter((s) => {
+          const ok = originOf(s.personId) != null;
+          if (!ok) unlocated.add(s.personId);
+          return ok;
+        });
+        const wps = list.map((s) => originOf(s.personId)!);
         const r = await route({ origin, destination, waypoints: wps, mode: "DRIVE", departAt, optimizeOrder: true });
         if (r.error) note = `Útvonal hiba: ${r.error}`;
         if (!r.value) return null;
@@ -210,6 +210,10 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
             run(homeSeats, practice, driverOrigin, finish),
           ]);
         }
+      }
+      if (unlocated.size && !note) {
+        const names = [...unlocated].map((id) => byPerson.get(id)?.person.name ?? "?").join(", ");
+        note = `${names}: a címnek nincs koordinátája (válaszd ki a címet a javaslatok közül), ezért az ő felvételi ideje nem számolható.`;
       }
       if (!c.driverId) note = "Nincs sofőr.";
       else if (!driverOrigin && routingEnabled()) note ??= "A sofőrnek nincs címe koordinátával.";
