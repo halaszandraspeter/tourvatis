@@ -49,6 +49,23 @@ const nameOf = async (personId: string | null) => {
   return p?.name ?? "?";
 };
 
+/**
+ * Putting someone into a car means they come: people not (yet) on the event, e.g. a guest added
+ * to the people list later, are added as attending. Returns true if they were not attending before.
+ */
+async function ensureAttending(eventId: string, personId: string) {
+  const [before] = await db
+    .select({ attending: schema.eventPerson.attending })
+    .from(schema.eventPerson)
+    .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, personId)));
+  if (before?.attending) return false;
+  await db
+    .insert(schema.eventPerson)
+    .values({ eventId, personId, attending: true })
+    .onConflictDoUpdate({ target: [schema.eventPerson.eventId, schema.eventPerson.personId], set: { attending: true } });
+  return true;
+}
+
 const legLabel = (leg: Leg) => (leg === "out" ? "odaút" : "visszaút");
 
 /** One entry point for every board change (forms and drag & drop). */
@@ -103,10 +120,11 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       if (!r) return {};
       eventId = r.ec.eventId;
       leg = r.ec.leg;
+      const joined = op.personId ? await ensureAttending(eventId, op.personId) : false;
       if (op.personId) await removePersonFromLeg(eventId, leg, op.personId);
       await db.update(schema.eventCar).set({ driverId: op.personId }).where(eq(schema.eventCar.id, op.eventCarId));
       touchedCar = op.eventCarId;
-      summary = `${r.plate} sofőr: ${await nameOf(op.personId)} (${legLabel(leg)})`;
+      summary = `${r.plate} sofőr: ${await nameOf(op.personId)} (${legLabel(leg)})${joined ? " · résztvevő lett" : ""}`;
       break;
     }
     case "placePerson": {
@@ -121,6 +139,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       const r = await carRow(op.eventCarId);
       if (!r || r.ec.eventId !== eventId || r.ec.leg !== leg) return { error: "Ismeretlen autó" };
       touchedCar = op.eventCarId;
+      const joined = await ensureAttending(eventId, op.personId);
       if (op.role === "driver") {
         await db.update(schema.eventCar).set({ driverId: op.personId }).where(eq(schema.eventCar.id, op.eventCarId));
         summary = `${r.plate} sofőr: ${name} (${legLabel(leg)})`;
@@ -129,6 +148,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         await db.insert(schema.eventSeat).values({ eventCarId: op.eventCarId, personId: op.personId, sort: n });
         summary = `${name} → ${r.plate} (${legLabel(leg)})`;
       }
+      if (joined) summary += " · résztvevő lett";
       break;
     }
     case "setStop": {

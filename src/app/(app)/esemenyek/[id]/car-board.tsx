@@ -22,8 +22,23 @@ import { boardAction, boardFormAction } from "./board-actions";
 
 type Leg = "out" | "back";
 type Person = { personId: string; name: string };
+/** Active people not coming yet; choosing one in a car adds them to the event. */
+type Candidate = Person & { crew: boolean };
+const CandidatesContext = createContext<Candidate[]>([]);
+
+function CandidateOptions() {
+  const candidates = useContext(CandidatesContext);
+  if (!candidates.length) return null;
+  return (
+    <optgroup label="Még nem jön – hozzáadás">
+      {candidates.map((p) => (
+        <option key={p.personId} value={p.personId}>{p.name}{p.crew ? " (stáb/vendég)" : ""}</option>
+      ))}
+    </optgroup>
+  );
+}
 type Move =
-  | { kind: "person"; personId: string; to: { eventCarId: string; role: "driver" | "passenger" } | null }
+  | { kind: "person"; personId: string; name?: string; to: { eventCarId: string; role: "driver" | "passenger" } | null }
   | { kind: "bundle"; bundleId: string; to: string | null }
   | { kind: "clearDriver"; eventCarId: string }
   | { kind: "removeCar"; eventCarId: string }
@@ -93,7 +108,8 @@ function applyMove(board: Board, m: Move): Board {
     return { ...board, cars };
   }
   if (m.kind === "person") {
-    let person: Person | undefined = board.poolPeople.find((p) => p.personId === m.personId);
+    let person: Person | undefined =
+      board.poolPeople.find((p) => p.personId === m.personId) ?? (m.name ? { personId: m.personId, name: m.name } : undefined);
     for (const c of cars) {
       if (c.driver?.personId === m.personId) {
         person = c.driver;
@@ -236,6 +252,7 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
             {attending.map((p) => (
               <option key={p.personId} value={p.personId}>{p.name}</option>
             ))}
+            <CandidateOptions />
           </AutoSelect>
         </OpForm>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -275,16 +292,15 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
             </div>
           </Chip>
         ))}
-        {board.poolPeople.length > 0 && (
-          <OpForm fields={{ op: "placePerson", eventId, leg, eventCarId: car.eventCarId, role: "passenger" }}>
-            <AutoSelect name="personId" defaultValue="" aria-label="Utas hozzáadása" className="text-muted-foreground">
-              <option value="">+ utas</option>
-              {board.poolPeople.map((p) => (
-                <option key={p.personId} value={p.personId}>{p.name}</option>
-              ))}
-            </AutoSelect>
-          </OpForm>
-        )}
+        <OpForm fields={{ op: "placePerson", eventId, leg, eventCarId: car.eventCarId, role: "passenger" }}>
+          <AutoSelect name="personId" defaultValue="" key={car.passengers.length} aria-label="Utas hozzáadása" className="text-muted-foreground">
+            <option value="">+ utas</option>
+            {board.poolPeople.map((p) => (
+              <option key={p.personId} value={p.personId}>{p.name}</option>
+            ))}
+            <CandidateOptions />
+          </AutoSelect>
+        </OpForm>
       </div>
 
       <div className="flex flex-col gap-1.5 border-t pt-2">
@@ -334,6 +350,7 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
 
 function BoardView({ board: serverBoard, eventId, attending }: { board: Board; eventId: string; attending: Person[] }) {
   const [board, addMove] = useOptimistic(serverBoard, applyMove);
+  const candidates = useContext(CandidatesContext);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
@@ -359,7 +376,10 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
     run(fields, move);
   }
 
-  function run(fields: Record<string, string>, move: Move | null = moveOf(fields)) {
+  function run(fields: Record<string, string>, base: Move | null = moveOf(fields)) {
+    // Someone not on the event yet: name them in the optimistic move (they are not in the pool).
+    const candidate = base?.kind === "person" ? candidates.find((x) => x.personId === base.personId) : undefined;
+    const move: Move | null = base?.kind === "person" && candidate ? { ...base, name: candidate.name } : base;
     startTransition(async () => {
       if (move) addMove(move);
       const res = await boardAction(fd(fields));
@@ -440,6 +460,7 @@ export function CarBoards({
   endMode,
   returnMode,
   attending,
+  candidates = [],
   initialLeg = "out",
 }: {
   eventId: string;
@@ -448,10 +469,12 @@ export function CarBoards({
   endMode: "return" | "continue";
   returnMode: "mirror" | "custom";
   attending: Person[];
+  candidates?: Candidate[];
 }) {
   const [leg, setLeg] = useState<Leg>(initialLeg);
   const showBack = endMode === "return";
   return (
+    <CandidatesContext.Provider value={candidates}>
     <section className="mt-6">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="font-semibold">Autók</h2>
@@ -487,5 +510,6 @@ export function CarBoards({
       </p>
       <BoardView key={leg} board={boards[leg === "back" && showBack ? "back" : "out"]} eventId={eventId} attending={attending} />
     </section>
+    </CandidatesContext.Provider>
   );
 }

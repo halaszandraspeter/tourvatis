@@ -53,6 +53,9 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   ]);
   const attendeeIds = new Set(attendees.map((a) => a.person.id));
   const others = people.filter((p) => !attendeeIds.has(p.id));
+  // Everyone active who is not coming yet: putting them into a car adds them to the event.
+  const comingIds = new Set(attendees.filter((a) => a.ep.attending).map((a) => a.person.id));
+  const candidates = people.filter((p) => !comingIds.has(p.id)).map((p) => ({ personId: p.id, name: p.name, crew: p.role === "crew" }));
 
   const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
   const warningText = (w: TimelineWarning) =>
@@ -216,6 +219,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         returnMode={event.returnMode}
         initialLeg={leg === "back" ? "back" : "out"}
         attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name }))}
+        candidates={candidates}
       />
 
       {log.rows.length > 0 && (
