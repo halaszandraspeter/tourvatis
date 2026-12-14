@@ -57,10 +57,15 @@ export default async function MyDayPage() {
                 <span className="text-sm">Erre nem jössz.</span>
               ) : mine.leaveAt ? (
                 <>
-                  <div className="text-2xl font-bold tabular-nums">Indulj {formatTime(mine.leaveAt)}-kor</div>
+                  <div className="text-2xl font-bold tabular-nums">
+                    {mine.plan.kind === "pickup" ? `Légy kész ${formatTime(mine.leaveAt)}-kor` : `Indulj ${formatTime(mine.leaveAt)}-kor`}
+                  </div>
                   <div className="text-sm text-muted-foreground">
-                    {mine.origin ?? "otthonról"} → {mine.target?.place === "venue" ? nextEvent.venue?.name ?? "helyszín" : "próbaterem"}
-                    {mine.ep.travelMin != null && ` · ${mine.ep.travelMin} perc`}
+                    {mine.plan.kind === "driver"
+                      ? `Te vezeted: ${mine.car?.plate}${mine.car?.model ? ` (${mine.car.model})` : ""}`
+                      : mine.plan.kind === "pickup"
+                        ? `${mine.car?.driverName ?? "?"} vesz fel: ${mine.car?.plate}`
+                        : `${mine.origin ?? "otthonról"} → ${mine.target?.place === "venue" ? nextEvent.venue?.name ?? "helyszín" : "próbaterem"}${mine.ep.travelMin != null ? ` · ${mine.ep.travelMin} perc` : ""}${mine.plan.kind === "passenger" ? ` · utána ${mine.car?.plate}` : ""}`}
                   </div>
                 </>
               ) : (
@@ -78,7 +83,12 @@ export default async function MyDayPage() {
                 </li>
               ))}
           </ol>
-          <p className="mt-3 text-xs text-muted-foreground">Hamarosan itt: melyik autó, ki vezet, mit viszel.</p>
+          {mine?.car && (() => {
+            const myCar = nextEvent.boards.out.cars.find((c) => c.plate === mine.car!.plate);
+            return myCar && myCar.bundles.length > 0 ? (
+              <p className="mt-3 text-sm"><span className="font-medium">Az autóban:</span> {myCar.bundles.map((b) => b.name).join(", ")}</p>
+            ) : null;
+          })()}
         </Link>
       ) : (
         <p className="mb-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">

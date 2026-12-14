@@ -9,6 +9,7 @@ import type { ActionResult } from "@/components/form";
 import { addressShape, checkbox, optText, parseForm } from "@/lib/form-data";
 import { travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
+import { mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
 import { logChange, requireAuth } from "@/lib/session";
 import { formatDateTime, formatTime, parseLocalDateTime, resolveNearTime } from "@/lib/time";
 
@@ -288,6 +289,12 @@ export async function updateAttendee(_prev: ActionResult, fd: FormData): Promise
       originLng: v.address ? v.lng : null,
     })
     .where(eq(schema.eventPerson.id, v.id));
+  if (!v.attending && row.ep.attending) {
+    // Someone who isn't coming can't sit in a car.
+    await removePersonFromLeg(row.event.id, "out", row.person.id);
+    await removePersonFromLeg(row.event.id, "back", row.person.id);
+    if (row.event.returnMode === "mirror") await mirrorReturnLeg(row.event.id);
+  }
   await recomputeEvent(row.event.id);
 
   const parts: string[] = [];

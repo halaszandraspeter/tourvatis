@@ -19,14 +19,16 @@ import { formatDateTime, formatDayLong, formatTime, sameLocalDay, toLocalInput }
 import { requireMe } from "@/lib/session";
 import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
 import { AttendeeList } from "./attendees";
+import { CarBoards } from "./car-board";
 import { StepRow } from "./step-row";
 
-export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">) {
+export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
   const { id } = await params;
+  const { leg } = await searchParams;
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
-  const { event, venue, timeline, attendees, settings } = data;
+  const { event, venue, timeline, attendees, settings, boards } = data;
   const [venues, people, me] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
@@ -161,9 +163,14 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         meId={me.id}
       />
 
-      <p className="mt-6 rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
-        Hamarosan: autók és ülések, felvételek útközben, cuccok beosztása.
-      </p>
+      <CarBoards
+        eventId={event.id}
+        boards={boards}
+        endMode={event.endMode}
+        returnMode={event.returnMode}
+        initialLeg={leg === "back" ? "back" : "out"}
+        attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name }))}
+      />
 
       <details className="mt-6 rounded-xl border">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">

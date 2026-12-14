@@ -1,15 +1,16 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { bandDriveMinutes, outboundPlans, type PlanCar } from "./carplan";
 import { arriveBy, personalTarget } from "./personal";
-import { computeRoute, routingEnabled, type LatLng } from "./routes";
+import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
-import { computeTimeline } from "./timeline";
+import { computeTimeline, type ComputedStep } from "./timeline";
 
 const coords = (lat: number | null | undefined, lng: number | null | undefined): LatLng | null =>
   lat != null && lng != null ? { lat, lng } : null;
 
-async function safe<T>(fn: () => Promise<T>): Promise<{ value: T | null; error?: string }> {
+async function safe(fn: () => Promise<RouteResult>): Promise<{ value: RouteResult; error?: string }> {
   try {
     return { value: await fn() };
   } catch (e) {
@@ -18,10 +19,32 @@ async function safe<T>(fn: () => Promise<T>): Promise<{ value: T | null; error?:
   }
 }
 
+const startOf = (steps: ComputedStep[], kind: string) =>
+  steps.find((s) => s.kind === kind && s.skipReason === null)?.start ?? null;
+
+/** Load cars + seats of an event as PlanCars (with the DB ids needed to store results). */
+export async function loadPlanCars(eventId: string) {
+  const cars = await db
+    .select()
+    .from(schema.eventCar)
+    .where(eq(schema.eventCar.eventId, eventId))
+    .orderBy(asc(schema.eventCar.sort));
+  const seats = cars.length
+    ? await db
+        .select()
+        .from(schema.eventSeat)
+        .where(inArray(schema.eventSeat.eventCarId, cars.map((c) => c.id)))
+        .orderBy(asc(schema.eventSeat.sort))
+    : [];
+  return { cars, seats };
+}
+
 /**
- * Recompute the event's drive times (practice room ⇄ venue) and every attendee's travel time,
- * and store them. Departure times come from the current timeline, so traffic is predicted
- * for the actual time of day. Called after edits and from the "refresh" button.
+ * Recompute and store everything travel-related for an event:
+ * 1. each car's route segments (through its pickups, order optimized by Google),
+ * 2. the band drive steps (= longest car route, never shorter than practice room ⇄ venue),
+ * 3. personal travel for people who are neither driving nor being picked up.
+ * Departure times come from the current timeline, so traffic is predicted for the right time of day.
  */
 export async function recomputeEvent(eventId: string, opts: { force?: boolean } = {}) {
   const [row] = await db
@@ -31,18 +54,28 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     .where(eq(schema.event.id, eventId));
   if (!row) return;
   const { event, venue } = row;
-  const [steps, settings, attendees] = await Promise.all([
+  const [steps, settings, attendees, { cars, seats }] = await Promise.all([
     db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
     getSettings(),
     db
       .select({ ep: schema.eventPerson, person: schema.person })
       .from(schema.eventPerson)
       .innerJoin(schema.person, eq(schema.eventPerson.personId, schema.person.id))
-      .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.attending, true))),
+      .where(eq(schema.eventPerson.eventId, eventId)),
+    loadPlanCars(eventId),
   ]);
 
   const practice = coords(settings.practiceRoomLat, settings.practiceRoomLng);
   const venuePos = coords(venue?.lat, venue?.lng);
+  const byPerson = new Map(attendees.map((a) => [a.person.id, a]));
+  const originOf = (personId: string | null): LatLng | null => {
+    if (!personId) return null;
+    const a = byPerson.get(personId);
+    if (!a) return null;
+    return coords(a.ep.originLat, a.ep.originLng) ?? coords(a.person.lat, a.person.lng);
+  };
+  const isDirect = (personId: string | null) => Boolean(personId && byPerson.get(personId)?.ep.goesDirect);
+
   const notes: string[] = [];
   if (!routingEnabled()) notes.push("Nincs Google API kulcs, a menetidők a sablon becslései.");
   else {
@@ -50,64 +83,161 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     if (!venue) notes.push("Nincs helyszín megadva.");
     else if (!venuePos) notes.push("A helyszín címének nincs koordinátája.");
   }
+  const route = (r: RouteRequest) => safe(() => computeRoute(r, opts));
 
-  // 1) Band drive times, departing when the current timeline says.
-  const first = computeTimeline(event, steps, { out: event.driveOutMin, back: event.driveBackMin });
-  const startOf = (kind: string) => first.steps.find((s) => s.kind === kind && s.skipReason === null)?.start ?? null;
+  // Timeline with what we know so far: departure times for the route queries.
+  const first = computeTimeline(event, steps, { out: event.driveOutMin, back: event.driveBackMin }).steps;
+  const meetTarget = personalTarget(first, false);
+  const directTarget = personalTarget(first, true);
 
-  let driveOutMin: number | null = null;
-  let driveBackMin: number | null = null;
+  // 1) Baseline band drives.
+  let baseOut: number | null = null;
+  let baseBack: number | null = null;
   if (routingEnabled() && practice && venuePos) {
-    const [out, back] = await Promise.all([
-      safe(() => computeRoute({ origin: practice, destination: venuePos, mode: "DRIVE", departAt: startOf("drive_out") }, opts)),
+    const [o, b] = await Promise.all([
+      route({ origin: practice, destination: venuePos, mode: "DRIVE", departAt: startOf(first, "drive_out") }),
       event.endMode === "return"
-        ? safe(() => computeRoute({ origin: venuePos, destination: practice, mode: "DRIVE", departAt: startOf("drive_back") }, opts))
-        : Promise.resolve({ value: null }),
+        ? route({ origin: venuePos, destination: practice, mode: "DRIVE", departAt: startOf(first, "drive_back") })
+        : Promise.resolve({ value: null } as { value: RouteResult; error?: string }),
     ]);
-    driveOutMin = out.value?.minutes ?? null;
-    driveBackMin = back.value?.minutes ?? null;
-    if (out.error || ("error" in back && back.error)) notes.push(`Útvonal hiba: ${out.error ?? ("error" in back ? back.error : "")}`);
-    else if (!out.value) notes.push("Nem található autós útvonal a helyszínre.");
+    baseOut = o.value?.minutes ?? null;
+    baseBack = b.value?.minutes ?? null;
+    if (o.error || b.error) notes.push(`Útvonal hiba: ${o.error ?? b.error}`);
+    else if (!o.value) notes.push("Nem található autós útvonal a helyszínre.");
   }
 
+  // 2) Car segments.
+  const carNotes: string[] = [];
+  const planCars: PlanCar[] = [];
+  await Promise.all(
+    cars.map(async (c) => {
+      const carSeats = seats.filter((s) => s.eventCarId === c.id);
+      const direct = isDirect(c.driverId);
+      const driverOrigin = originOf(c.driverId);
+      const homeSeats = carSeats.filter((s) => s.stop === "home" || (direct && s.stop !== "none"));
+      const enrouteSeats = direct ? [] : carSeats.filter((s) => s.stop === "enroute");
+      const offsets = new Map<string, number | null>();
+      let segAMin: number | null = null;
+      let segBMin: number | null = null;
+      let note: string | null = null;
+
+      const stopPoints = (list: typeof carSeats) => {
+        const pts = list.map((s) => originOf(s.personId));
+        return pts.every(Boolean) ? (pts as LatLng[]) : null;
+      };
+      const run = async (
+        list: typeof carSeats,
+        origin: LatLng | null,
+        destination: LatLng | null,
+        departAt: Date | null,
+      ): Promise<number | null> => {
+        if (!routingEnabled() || !origin || !destination) return null;
+        const wps = stopPoints(list);
+        if (!wps) {
+          note = "Valamelyik felvett utasnak nincs címe koordinátával.";
+          return null;
+        }
+        const r = await route({ origin, destination, waypoints: wps, mode: "DRIVE", departAt, optimizeOrder: true });
+        if (r.error) note = `Útvonal hiba: ${r.error}`;
+        if (!r.value) return null;
+        list.forEach((s, i) => offsets.set(s.id, r.value!.waypointOffsets[i] ?? null));
+        // Store Google's visiting order as the seat order.
+        r.value.order.forEach((wpIndex, visit) => {
+          const seat = list[wpIndex];
+          if (seat) seat.sort = visit;
+        });
+        return r.value.minutes;
+      };
+
+      if (c.leg === "out") {
+        if (direct) {
+          const arrive = directTarget ? arriveBy(directTarget, settings.arrivalBufferMin) : null;
+          const guess = c.segAMin ?? 60;
+          segAMin = await run(homeSeats, driverOrigin, venuePos, arrive && new Date(arrive.getTime() - guess * 60_000));
+        } else {
+          const arrive = meetTarget ? arriveBy(meetTarget, settings.arrivalBufferMin) : null;
+          const guess = c.segAMin ?? 30;
+          [segAMin, segBMin] = await Promise.all([
+            run(homeSeats, driverOrigin, practice, arrive && new Date(arrive.getTime() - guess * 60_000)),
+            enrouteSeats.length ? run(enrouteSeats, practice, venuePos, startOf(first, "drive_out")) : Promise.resolve(null),
+          ]);
+        }
+      } else if (event.endMode === "return") {
+        if (direct) {
+          segAMin = await run(homeSeats, venuePos, driverOrigin, startOf(first, "drive_back"));
+        } else {
+          const finish = startOf(first, "finish");
+          [segBMin, segAMin] = await Promise.all([
+            enrouteSeats.length ? run(enrouteSeats, venuePos, practice, startOf(first, "drive_back")) : Promise.resolve(null),
+            run(homeSeats, practice, driverOrigin, finish),
+          ]);
+        }
+      }
+      if (!c.driverId) note = "Nincs sofőr.";
+      else if (!driverOrigin && routingEnabled()) note ??= "A sofőrnek nincs címe koordinátával.";
+      if (note) carNotes.push(note);
+
+      await db.update(schema.eventCar).set({ segAMin, segBMin, routeNote: note }).where(eq(schema.eventCar.id, c.id));
+      for (const s of carSeats) {
+        await db
+          .update(schema.eventSeat)
+          .set({ offsetMin: offsets.get(s.id) ?? null, sort: s.sort })
+          .where(eq(schema.eventSeat.id, s.id));
+      }
+      planCars.push({
+        id: c.id,
+        leg: c.leg,
+        driverId: c.driverId,
+        direct,
+        segAMin,
+        segBMin,
+        seats: carSeats.map((s) => ({ personId: s.personId, stop: s.stop, offsetMin: offsets.get(s.id) ?? null })),
+      });
+    }),
+  );
+
+  const driveOutMin = bandDriveMinutes(baseOut, planCars, "out");
+  const driveBackMin = event.endMode === "return" ? bandDriveMinutes(baseBack, planCars, "back") : null;
   await db
     .update(schema.event)
     .set({ driveOutMin, driveBackMin, routesComputedAt: new Date(), routesNote: notes.length ? notes.join(" ") : null })
     .where(eq(schema.event.id, eventId));
 
-  // 2) Personal travel to the practice room (or straight to the venue), on the updated timeline.
-  const timeline = computeTimeline(event, steps, { out: driveOutMin, back: driveBackMin });
+  // 3) Personal travel on the updated timeline, only for people travelling on their own.
+  const timeline = computeTimeline(event, steps, { out: driveOutMin, back: driveBackMin }).steps;
+  const plans = outboundPlans(planCars, timeline, settings.arrivalBufferMin);
   await Promise.all(
     attendees.map(async ({ ep, person }) => {
-      const origin = coords(ep.originLat, ep.originLng) ?? coords(person.lat, person.lng);
-      const mode = ep.travelMode ?? person.travelMode;
-      const target = personalTarget(timeline.steps, ep.goesDirect);
-      const destination = ep.goesDirect ? venuePos : practice;
-
+      const plan = plans.get(person.id);
       let travelMin: number | null = null;
       let travelNote: string | null = null;
-      if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
-      else if (!origin) travelNote = ep.originAddress ? "Az indulási címnek nincs koordinátája." : "Nincs lakcím koordinátával.";
-      else if (!destination) travelNote = ep.goesDirect ? "A helyszínnek nincs koordinátája." : "A próbateremnek nincs koordinátája.";
-      else if (!target) travelNote = "Nincs megfelelő lépés a menetrendben.";
-      else {
-        const by = arriveBy(target, settings.arrivalBufferMin);
-        const guess = ep.travelMin ?? 30;
-        const r = await safe(() =>
-          computeRoute(
-            {
-              origin,
-              destination,
-              mode,
-              arriveBy: mode === "TRANSIT" ? by : null,
-              departAt: mode === "TRANSIT" ? null : new Date(by.getTime() - guess * 60_000),
-            },
-            opts,
-          ),
-        );
-        travelMin = r.value?.minutes ?? null;
-        if (r.error) travelNote = `Útvonal hiba: ${r.error}`;
-        else if (!r.value) travelNote = "Nem található útvonal ezzel a közlekedési móddal.";
+      if (!ep.attending) {
+        /* nothing to compute */
+      } else if (plan && plan.kind !== "passenger") {
+        travelNote = null; // timing comes from the car
+      } else {
+        const origin = coords(ep.originLat, ep.originLng) ?? coords(person.lat, person.lng);
+        const mode = ep.travelMode ?? person.travelMode;
+        const target = personalTarget(timeline, ep.goesDirect);
+        const destination = ep.goesDirect ? venuePos : practice;
+        if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
+        else if (!origin) travelNote = ep.originAddress ? "Az indulási címnek nincs koordinátája." : "Nincs lakcím koordinátával.";
+        else if (!destination) travelNote = ep.goesDirect ? "A helyszínnek nincs koordinátája." : "A próbateremnek nincs koordinátája.";
+        else if (!target) travelNote = "Nincs megfelelő lépés a menetrendben.";
+        else {
+          const by = arriveBy(target, settings.arrivalBufferMin);
+          const guess = ep.travelMin ?? 30;
+          const r = await route({
+            origin,
+            destination,
+            mode,
+            arriveBy: mode === "TRANSIT" ? by : null,
+            departAt: mode === "TRANSIT" ? null : new Date(by.getTime() - guess * 60_000),
+          });
+          travelMin = r.value?.minutes ?? null;
+          if (r.error) travelNote = `Útvonal hiba: ${r.error}`;
+          else if (!r.value) travelNote = "Nem található útvonal ezzel a közlekedési móddal.";
+        }
       }
       await db.update(schema.eventPerson).set({ travelMin, travelNote }).where(eq(schema.eventPerson.id, ep.id));
     }),

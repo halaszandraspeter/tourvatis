@@ -27,6 +27,14 @@ export const stepKind = pgEnum("step_kind", [
   "custom",
 ]);
 export const endMode = pgEnum("end_mode", ["return", "continue"]);
+export const leg = pgEnum("leg", ["out", "back"]);
+/**
+ * Where a passenger gets in (outbound) / out (return):
+ * none = at the practice room, home = at their place on the practice-room side of the trip,
+ * enroute = at their place between the practice room and the venue.
+ */
+export const seatStop = pgEnum("seat_stop", ["none", "home", "enroute"]);
+export const returnMode = pgEnum("return_mode", ["mirror", "custom"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -148,6 +156,8 @@ export const event = pgTable("event", {
   routesComputedAt: timestamp("routes_computed_at", { withTimezone: true }),
   /** Why something could not be computed (missing coordinates, no route…). */
   routesNote: text("routes_note"),
+  /** mirror: the return trip is regenerated from the outbound one after every outbound change. */
+  returnMode: returnMode("return_mode").notNull().default("mirror"),
   notes: text(),
   ...timestamps,
 });
@@ -195,11 +205,75 @@ export const eventStep = pgTable("event_step", {
   sort: integer().notNull().default(0),
 });
 
+/** A car used on one leg of an event. */
+export const eventCar = pgTable(
+  "event_car",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    leg: leg().notNull(),
+    carId: uuid("car_id")
+      .notNull()
+      .references(() => car.id, { onDelete: "cascade" }),
+    driverId: uuid("driver_id").references(() => person.id, { onDelete: "set null" }),
+    /**
+     * Computed drive minutes. Outbound: A = driver's origin → home pickups → practice room,
+     * B = practice room → en-route pickups → venue. Direct cars: A = the whole route to the venue.
+     * Return: B = venue → en-route drop-offs → practice room, A = practice room → home drop-offs → driver's origin.
+     */
+    segAMin: integer("seg_a_min"),
+    segBMin: integer("seg_b_min"),
+    routeNote: text("route_note"),
+    sort: integer().notNull().default(0),
+  },
+  (t) => [uniqueIndex("event_car_leg_car_idx").on(t.eventId, t.leg, t.carId)],
+);
+
+export const eventSeat = pgTable(
+  "event_seat",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventCarId: uuid("event_car_id")
+      .notNull()
+      .references(() => eventCar.id, { onDelete: "cascade" }),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    stop: seatStop().notNull().default("none"),
+    sort: integer().notNull().default(0),
+    /** Minutes from the start of its route segment to this stop (computed). */
+    offsetMin: integer("offset_min"),
+  },
+  (t) => [uniqueIndex("event_seat_car_person_idx").on(t.eventCarId, t.personId)],
+);
+
+export const eventBundle = pgTable(
+  "event_bundle",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    leg: leg().notNull(),
+    bundleId: uuid("bundle_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+    eventCarId: uuid("event_car_id")
+      .notNull()
+      .references(() => eventCar.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("event_bundle_leg_bundle_idx").on(t.eventId, t.leg, t.bundleId)],
+);
+
 /** Cache of Routes API answers. */
 export const routeCache = pgTable("route_cache", {
   key: text().primaryKey(),
   durationSec: integer("duration_sec"),
   distanceM: integer("distance_m"),
+  /** JSON: { legsSec: number[], order: number[] | null } */
+  extra: text(),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -223,5 +297,9 @@ export type TemplateStep = typeof templateStep.$inferSelect;
 export type Event = typeof event.$inferSelect;
 export type EventStep = typeof eventStep.$inferSelect;
 export type EventPerson = typeof eventPerson.$inferSelect;
+export type EventCar = typeof eventCar.$inferSelect;
+export type EventSeat = typeof eventSeat.$inferSelect;
+export type Leg = (typeof leg.enumValues)[number];
+export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];

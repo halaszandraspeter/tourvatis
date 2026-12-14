@@ -30,7 +30,7 @@ export function AttendeeList({
     <section className="mt-6">
       <h2 className="mb-1 font-semibold">Ki mikor induljon</h2>
       <p className="mb-2 text-xs text-muted-foreground">
-        Indulás = érkezés − menetidő − {arrivalBufferMin} perc ráhagyás. Autók és felvételek a következő lépésben jönnek.
+        Saját úton: indulás = érkezés − menetidő − {arrivalBufferMin} perc ráhagyás. Sofőrök és felvett utasok ideje az autóból jön.
       </p>
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
@@ -49,14 +49,31 @@ export function AttendeeList({
                   </span>
                   {a.ep.attending && (
                     <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
-                      <Icon className="size-4" />
-                      {a.ep.travelMin != null ? `${a.ep.travelMin} p → ${place}` : place}
+                      {a.plan.kind === "driver" ? (
+                        <><Car className="size-4" /> vezet · {a.car?.plate}</>
+                      ) : a.plan.kind === "pickup" ? (
+                        <><Car className="size-4" /> felveszik · {a.car?.plate}</>
+                      ) : (
+                        <><Icon className="size-4" /> {a.ep.travelMin != null ? `${a.ep.travelMin} p → ${place}` : place}</>
+                      )}
                     </span>
                   )}
                   {!a.ep.attending && <span className="text-sm">nem jön</span>}
                 </summary>
-                {a.ep.attending && (
+                {a.ep.attending && a.plan.kind === "driver" && (
                   <p className="px-3 pb-2 text-sm text-muted-foreground">
+                    Vezeti: {a.car?.plate}. Indulás {a.leaveAt ? formatTime(a.leaveAt) : "?"} ({a.origin ?? "?"}), a felvételekkel együtt
+                    {a.ep.goesDirect ? " egyenesen a helyszínre." : " a próbaterembe."}
+                  </p>
+                )}
+                {a.ep.attending && a.plan.kind === "pickup" && (
+                  <p className="px-3 pb-2 text-sm text-muted-foreground">
+                    {a.leaveAt ? `Legyen kész ${formatTime(a.leaveAt)}-kor` : "Felvételi idő még nincs számolva"} ({a.origin ?? "?"}): {a.car?.driverName ?? "?"} veszi fel ({a.car?.plate}).
+                  </p>
+                )}
+                {a.ep.attending && (a.plan.kind === "self" || a.plan.kind === "passenger") && (
+                  <p className="px-3 pb-2 text-sm text-muted-foreground">
+                    {a.plan.kind === "passenger" && `Utas: ${a.car?.plate} (a próbateremtől). `}
                     {a.leaveAt
                       ? `Indulás ${formatTime(a.leaveAt)} · ${a.origin ?? "?"} → ${place}, érkezés ${formatTime(new Date(a.target!.at.getTime() - arrivalBufferMin * 60_000))} (${a.target!.stepLabel}: ${formatTime(a.target!.at)})`
                       : (a.ep.travelNote ?? "Még nincs számolt menetidő.")}

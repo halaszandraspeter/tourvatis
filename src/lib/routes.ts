@@ -15,9 +15,21 @@ export type RouteRequest = {
   departAt?: Date | null;
   /** TRANSIT: arrive by this time (uses real timetables). */
   arriveBy?: Date | null;
+  /** DRIVE with waypoints: let Google reorder the waypoints for the shortest trip. */
+  optimizeOrder?: boolean;
 };
 
-export type RouteResult = { minutes: number; distanceKm: number } | null;
+export type RouteResult = {
+  minutes: number;
+  distanceKm: number;
+  /**
+   * Minutes from the start to each waypoint, in the order the waypoints were GIVEN
+   * (even when Google reordered them).
+   */
+  waypointOffsets: number[];
+  /** Visiting order as indices into the given waypoints (identity when not optimized). */
+  order: number[];
+} | null;
 
 const CACHE_TTL_MS = 7 * 24 * 3600_000;
 const BUCKET_MS = 15 * 60_000;
@@ -35,6 +47,7 @@ function cacheKey(r: RouteRequest) {
     m: r.mode,
     dep: bucket(r.departAt),
     arr: bucket(r.arriveBy),
+    opt: Boolean(r.optimizeOrder),
     fake: isFake(),
   });
   return createHash("sha256").update(raw).digest("hex");
@@ -42,12 +55,35 @@ function cacheKey(r: RouteRequest) {
 
 /** Fake provider for local development and tests: straight-line distance × detour factor at a fixed speed. */
 function fakeRoute(r: RouteRequest): RouteResult {
-  const pts = [r.origin, ...(r.waypoints ?? []), r.destination];
-  let km = 0;
-  for (let i = 1; i < pts.length; i++) km += haversineKm(pts[i - 1], pts[i]);
-  km *= 1.3;
   const kmh = { DRIVE: 70, TRANSIT: 35, BICYCLE: 15, WALK: 5 }[r.mode];
-  return { minutes: Math.max(1, Math.round((km / kmh) * 60)), distanceKm: Math.round(km * 10) / 10 };
+  const wps = r.waypoints ?? [];
+  const order = wps.map((_, i) => i); // the fake provider never reorders
+  const pts = [r.origin, ...order.map((i) => wps[i]), r.destination];
+  const legsSec: number[] = [];
+  let km = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const legKm = haversineKm(pts[i - 1], pts[i]) * 1.3;
+    km += legKm;
+    legsSec.push((legKm / kmh) * 3600);
+  }
+  return fromLegs(legsSec, km * 1000, order);
+}
+
+/** Build a result from per-leg seconds in VISITING order. */
+function fromLegs(legsSec: number[], distanceM: number, order: number[]): NonNullable<RouteResult> {
+  const total = legsSec.reduce((a, b) => a + b, 0);
+  const offsets: number[] = new Array(order.length);
+  let acc = 0;
+  order.forEach((wpIndex, visit) => {
+    acc += legsSec[visit] ?? 0;
+    offsets[wpIndex] = Math.round(acc / 60);
+  });
+  return {
+    minutes: Math.max(1, Math.round(total / 60)),
+    distanceKm: Math.round(distanceM / 100) / 10,
+    waypointOffsets: offsets,
+    order,
+  };
 }
 
 export function haversineKm(a: LatLng, b: LatLng) {
@@ -79,22 +115,34 @@ async function callGoogle(r: RouteRequest, withTime: boolean): Promise<RouteResu
     }
   }
   if (r.mode === "DRIVE") body.routingPreference = body.departureTime ? "TRAFFIC_AWARE" : "TRAFFIC_UNAWARE";
+  if (r.mode === "DRIVE" && r.optimizeOrder && (r.waypoints?.length ?? 0) > 1) body.optimizeWaypointOrder = true;
 
   const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": process.env.GOOGLE_MAPS_API_KEY!,
-      "X-Goog-FieldMask": "routes.duration,routes.distanceMeters",
+      "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.legs.duration,routes.optimizedIntermediateWaypointIndex",
     },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`Routes API ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const json = (await res.json()) as { routes?: { duration?: string; distanceMeters?: number }[] };
+  const json = (await res.json()) as {
+    routes?: {
+      duration?: string;
+      distanceMeters?: number;
+      legs?: { duration?: string }[];
+      optimizedIntermediateWaypointIndex?: number[];
+    }[];
+  };
   const route = json.routes?.[0];
   if (!route?.duration) return null;
-  const sec = parseInt(route.duration, 10);
-  return { minutes: Math.max(1, Math.round(sec / 60)), distanceKm: Math.round((route.distanceMeters ?? 0) / 100) / 10 };
+  const n = r.waypoints?.length ?? 0;
+  const identity = Array.from({ length: n }, (_, i) => i);
+  const optimized = route.optimizedIntermediateWaypointIndex;
+  const order = optimized && optimized.length === n && optimized.every((i) => i >= 0) ? optimized : identity;
+  const legsSec = route.legs?.length ? route.legs.map((l) => parseInt(l.duration ?? "0", 10)) : [parseInt(route.duration, 10)];
+  return fromLegs(legsSec, route.distanceMeters ?? 0, order);
 }
 
 /**
@@ -106,8 +154,8 @@ export async function computeRoute(r: RouteRequest, opts: { force?: boolean } = 
   const key = cacheKey(r);
   if (!opts.force) {
     const [hit] = await db.select().from(schema.routeCache).where(eq(schema.routeCache.key, key));
-    if (hit && Date.now() - hit.fetchedAt.getTime() < CACHE_TTL_MS) {
-      return hit.durationSec == null ? null : { minutes: Math.round(hit.durationSec / 60), distanceKm: (hit.distanceM ?? 0) / 1000 };
+    if (hit && Date.now() - hit.fetchedAt.getTime() < CACHE_TTL_MS && hit.extra) {
+      return hit.durationSec == null ? null : (JSON.parse(hit.extra) as NonNullable<RouteResult>);
     }
   }
 
@@ -123,6 +171,7 @@ export async function computeRoute(r: RouteRequest, opts: { force?: boolean } = 
     key,
     durationSec: result ? result.minutes * 60 : null,
     distanceM: result ? Math.round(result.distanceKm * 1000) : null,
+    extra: JSON.stringify(result),
     fetchedAt: new Date(),
   };
   await db.insert(schema.routeCache).values(row).onConflictDoUpdate({ target: schema.routeCache.key, set: row });

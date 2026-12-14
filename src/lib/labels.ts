@@ -57,3 +57,9 @@ export const DEFAULT_TEMPLATE_STEPS: { kind: StepKind; label: string; durationMi
   { kind: "unload", label: "Kipakolás a próbateremben", durationMin: 30, bufferMin: 0 },
   { kind: "finish", label: "Vége", durationMin: 0, bufferMin: 0 },
 ];
+
+/** Seat stop labels per leg (getting in on the way there, getting out on the way back). */
+export const stopLabel = {
+  out: { none: "Próbateremnél száll be", home: "Otthonról veszik fel", enroute: "Útközben veszik fel" },
+  back: { none: "Próbateremnél száll ki", home: "Hazaviszik", enroute: "Útközben teszik ki" },
+} as const;
