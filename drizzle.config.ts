@@ -1,10 +1,13 @@
-import "dotenv/config";
 import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
 
-config({ path: ".env.local" });
+// Same precedence as Next.js in development (first file wins; dotenv never overrides).
+for (const path of [".env.development.local", ".env.local", ".env.development", ".env"]) {
+  config({ path, quiet: true });
+}
 
 const url = process.env.DATABASE_URL;
+console.log(url ? `drizzle: using DATABASE_URL (${new URL(url).host})` : "drizzle: using local PGlite (./.pglite)");
 
 export default url
   ? defineConfig({
