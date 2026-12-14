@@ -142,7 +142,7 @@ Mobile-first. *Napom* is the primary screen. Editing screens work on phones but 
 3. ✅ Templates + event creation + timeline engine (pure function with unit tests: anchor, pins, warnings). Times are computed on read; only pinned times are stored.
 4. ✅ Routes API integration + cache, drive steps, personal departures (stored on the event; recomputed on edits and via "Menetidők frissítése")
 5. ✅ Car boards (outbound/return, pickups with Google-optimized order, mirror/reset, gear per car)
-6. Gear moves (event-generated + manual), projected location, pre-fill, move instructions
+6. ✅ Gear moves (event-generated + manual), projected location, pre-fill, move instructions
 7. Chained events
 8. Napom view, change log
 9. Deploy to Vercel

@@ -7,6 +7,8 @@ import { leaveAt, personalTarget } from "./personal";
 import { loadPlanCars } from "./recompute";
 import { getSettings } from "./settings";
 import { computeTimeline } from "./timeline";
+import { locationNamer, projectedLocations } from "./gear-server";
+import { sameLoc } from "./gear";
 
 export type BoardSeat = { seatId: string; personId: string; name: string; stop: SeatStop; at: Date | null; address: string | null };
 export type BoardCar = {
@@ -18,7 +20,8 @@ export type BoardCar = {
   driver: { personId: string; name: string } | null;
   direct: boolean;
   passengers: BoardSeat[];
-  bundles: { bundleId: string; name: string }[];
+  /** hint: where it has to come from when that is not simply the practice room. warn: needs a move. */
+  bundles: { bundleId: string; name: string; hint?: string | null; warn?: boolean }[];
   schedule: CarSchedule;
   routeNote: string | null;
 };
@@ -26,7 +29,11 @@ export type Board = {
   leg: Leg;
   cars: BoardCar[];
   poolPeople: { personId: string; name: string }[];
-  poolBundles: { bundleId: string; name: string }[];
+  poolBundles: { bundleId: string; name: string; where?: string }[];
+  /** Gear at the home of someone travelling on their own: they bring it. */
+  broughtBy: { bundleId: string; name: string; personName: string }[];
+  /** Move instructions for packing (outbound only). */
+  instructions: string[];
   availableCars: { carId: string; plate: string; ownerName: string }[];
 };
 
@@ -38,7 +45,7 @@ export async function loadEvent(id: string) {
     .leftJoin(schema.venue, eq(schema.event.venueId, schema.venue.id))
     .where(eq(schema.event.id, id));
   if (!row) return null;
-  const [steps, attendeeRows, settings, { cars, seats }, allCars, allBundles, eventBundles] = await Promise.all([
+  const [steps, attendeeRows, settings, { cars, seats }, allCars, allBundles, eventBundles, projected, nameLoc] = await Promise.all([
     db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, id)).orderBy(asc(schema.eventStep.sort)),
     db
       .select({ ep: schema.eventPerson, person: schema.person })
@@ -55,6 +62,8 @@ export async function loadEvent(id: string) {
       .orderBy(asc(schema.car.plate)),
     db.select({ id: schema.bundle.id, name: schema.bundle.name }).from(schema.bundle).orderBy(asc(schema.bundle.name)),
     db.select().from(schema.eventBundle).where(eq(schema.eventBundle.eventId, id)),
+    projectedLocations(id),
+    locationNamer(),
   ]);
   const timeline = computeTimeline(row.event, steps, { out: row.event.driveOutMin, back: row.event.driveBackMin });
 
@@ -80,6 +89,7 @@ export async function loadEvent(id: string) {
 
   const buildBoard = (leg: Leg): Board => {
     const legCars = cars.filter((c) => c.leg === leg);
+    const instructions: string[] = [];
     const placed = new Set<string>();
     const boardCars: BoardCar[] = legCars.map((c) => {
       const info = carInfo.get(c.carId)!;
@@ -110,18 +120,45 @@ export async function loadEvent(id: string) {
         passengers,
         bundles: eventBundles
           .filter((b) => b.eventCarId === c.id)
-          .map((b) => ({ bundleId: b.bundleId, name: bundleName.get(b.bundleId) ?? "?" })),
+          .map((b) => {
+            const name = bundleName.get(b.bundleId) ?? "?";
+            if (leg !== "out") return { bundleId: b.bundleId, name };
+            const loc = projected.locs.get(b.bundleId);
+            const riders = new Set([c.driverId, ...seats.filter((s) => s.eventCarId === c.id).map((s) => s.personId)]);
+            if (!loc || loc.type === "practice_room" || sameLoc(loc, { type: "car", carId: c.carId })) {
+              return { bundleId: b.bundleId, name, hint: loc?.type === "car" ? "már az autóban" : null };
+            }
+            if (loc.type === "person_home" && riders.has(loc.personId)) {
+              return { bundleId: b.bundleId, name, hint: `${nameOf(loc.personId)} hozza` };
+            }
+            instructions.push(`${name}: ${nameLoc(loc)} → ${info.car.plate}`);
+            return { bundleId: b.bundleId, name, hint: `innen: ${nameLoc(loc)}`, warn: true };
+          }),
         schedule,
         routeNote: c.routeNote,
       };
     });
     const bundledHere = new Set(eventBundles.filter((b) => b.leg === leg).map((b) => b.bundleId));
     const usedCarIds = new Set(legCars.map((c) => c.carId));
+    const unbundled = allBundles.filter((b) => !bundledHere.has(b.id));
+    // Someone attending but not in a car brings the gear that lives at their home.
+    const selfTravellers = new Set(attending.filter((a) => !placed.has(a.person.id)).map((a) => a.person.id));
+    const broughtBy = unbundled.flatMap((b) => {
+      const loc = projected.locs.get(b.id);
+      return loc?.type === "person_home" && selfTravellers.has(loc.personId)
+        ? [{ bundleId: b.id, name: b.name, personName: nameOf(loc.personId) }]
+        : [];
+    });
+    const brought = new Set(broughtBy.map((b) => b.bundleId));
     return {
       leg,
       cars: boardCars,
       poolPeople: attending.filter((a) => !placed.has(a.person.id)).map((a) => ({ personId: a.person.id, name: a.person.name })),
-      poolBundles: allBundles.filter((b) => !bundledHere.has(b.id)).map((b) => ({ bundleId: b.id, name: b.name })),
+      poolBundles: unbundled
+        .filter((b) => !brought.has(b.id))
+        .map((b) => ({ bundleId: b.id, name: b.name, where: leg === "out" ? nameLoc(projected.locs.get(b.id) ?? null) : undefined })),
+      broughtBy: leg === "out" ? broughtBy : [],
+      instructions,
       availableCars: allCars
         .filter((c) => !usedCarIds.has(c.car.id))
         .map((c) => ({ carId: c.car.id, plate: c.car.plate, ownerName: c.ownerName })),

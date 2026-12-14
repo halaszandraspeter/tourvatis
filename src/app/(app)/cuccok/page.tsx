@@ -1,6 +1,7 @@
 import { asc, count, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
+import { currentLocations, locationNamer } from "@/lib/gear-server";
 
 export default async function BundlesPage() {
   const rows = await db
@@ -10,6 +11,7 @@ export default async function BundlesPage() {
     .leftJoin(schema.bundleItem, eq(schema.bundleItem.bundleId, schema.bundle.id))
     .groupBy(schema.bundle.id, schema.person.name)
     .orderBy(asc(schema.bundle.name));
+  const [current, nameLoc] = await Promise.all([currentLocations(), locationNamer()]);
 
   return (
     <>
@@ -24,7 +26,8 @@ export default async function BundlesPage() {
               href={`/cuccok/${bundle.id}`}
               title={bundle.name}
               meta={[
-                bundle.home === "practice_room" ? "Próbaterem" : `${homePerson ?? "?"} otthona`,
+                `most: ${nameLoc(current.get(bundle.id) ?? null)}`,
+                bundle.home === "practice_room" ? "helye: próbaterem" : `helye: ${homePerson ?? "?"} otthona`,
                 `${items} tétel`,
               ].join(" · ")}
             />

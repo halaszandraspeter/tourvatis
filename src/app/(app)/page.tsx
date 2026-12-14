@@ -89,6 +89,12 @@ export default async function MyDayPage() {
               <p className="mt-3 text-sm"><span className="font-medium">Az autóban:</span> {myCar.bundles.map((b) => b.name).join(", ")}</p>
             ) : null;
           })()}
+          {(() => {
+            const bring = nextEvent.boards.out.broughtBy.filter((b) => b.personName === me.name);
+            return bring.length > 0 ? (
+              <p className="mt-1 text-sm"><span className="font-medium">Te hozod:</span> {bring.map((b) => b.name).join(", ")}</p>
+            ) : null;
+          })()}
         </Link>
       ) : (
         <p className="mb-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">

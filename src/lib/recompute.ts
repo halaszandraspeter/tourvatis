@@ -6,6 +6,7 @@ import { arriveBy, personalTarget } from "./personal";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
 import { computeTimeline, type ComputedStep } from "./timeline";
+import { regenerateEventMoves } from "./gear-server";
 
 const coords = (lat: number | null | undefined, lng: number | null | undefined): LatLng | null =>
   lat != null && lng != null ? { lat, lng } : null;
@@ -205,6 +206,8 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
 
   // 3) Personal travel on the updated timeline, only for people travelling on their own.
   const timeline = computeTimeline(event, steps, { out: driveOutMin, back: driveBackMin }).steps;
+  // 4) Gear moves implied by this event (at the final times).
+  await regenerateEventMoves(event, timeline);
   const plans = outboundPlans(planCars, timeline, settings.arrivalBufferMin);
   await Promise.all(
     attendees.map(async ({ ep, person }) => {

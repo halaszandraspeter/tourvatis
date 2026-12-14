@@ -9,6 +9,7 @@ import { logChange, requireAuth } from "@/lib/session";
 import { recomputeEvent } from "@/lib/recompute";
 import { stopLabel } from "@/lib/labels";
 import { mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
+import { autoAssignForCar } from "@/lib/gear-server";
 
 const legEnum = z.enum(["out", "back"]);
 const optId = z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable());
@@ -60,6 +61,8 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
   let eventId: string;
   let leg: Leg | null = null;
   let summary = "";
+  /** Outbound car whose riders changed → pre-fill gear that is already in it / at a rider's home. */
+  let touchedCar: string | null = null;
 
   switch (op.op) {
     case "addCar": {
@@ -77,10 +80,12 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         .from(schema.eventPerson)
         .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, carInfo.ownerId), eq(schema.eventPerson.attending, true)));
       if (owner) await removePersonFromLeg(eventId, leg, carInfo.ownerId);
-      await db
+      const [inserted] = await db
         .insert(schema.eventCar)
         .values({ eventId, leg, carId: op.carId, driverId: owner ? carInfo.ownerId : null, sort: n })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: schema.eventCar.id });
+      touchedCar = inserted?.id ?? null;
       summary = `${carInfo.plate} hozzáadva (${legLabel(leg)})`;
       break;
     }
@@ -100,6 +105,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       leg = r.ec.leg;
       if (op.personId) await removePersonFromLeg(eventId, leg, op.personId);
       await db.update(schema.eventCar).set({ driverId: op.personId }).where(eq(schema.eventCar.id, op.eventCarId));
+      touchedCar = op.eventCarId;
       summary = `${r.plate} sofőr: ${await nameOf(op.personId)} (${legLabel(leg)})`;
       break;
     }
@@ -114,6 +120,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       }
       const r = await carRow(op.eventCarId);
       if (!r || r.ec.eventId !== eventId || r.ec.leg !== leg) return { error: "Ismeretlen autó" };
+      touchedCar = op.eventCarId;
       if (op.role === "driver") {
         await db.update(schema.eventCar).set({ driverId: op.personId }).where(eq(schema.eventCar.id, op.eventCarId));
         summary = `${r.plate} sofőr: ${name} (${legLabel(leg)})`;
@@ -170,6 +177,10 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
     }
   }
 
+  if (leg === "out" && touchedCar) {
+    const added = await autoAssignForCar(eventId, touchedCar);
+    if (added.length) summary += ` (+${added.length} cucc automatikusan)`;
+  }
   if (leg === "out") {
     const [ev] = await db.select({ returnMode: schema.event.returnMode }).from(schema.event).where(eq(schema.event.id, eventId));
     if (ev?.returnMode === "mirror") await mirrorReturnLeg(eventId);

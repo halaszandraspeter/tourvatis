@@ -1,0 +1,119 @@
+import "server-only";
+import { and, asc, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { eventMoves, loadTime, locFromRow, locToRow, locationAt, sameLoc, type Loc } from "./gear";
+import { computeTimeline, type ComputedStep } from "./timeline";
+
+export async function bundleHomes(): Promise<Map<string, Loc>> {
+  const rows = await db.select().from(schema.bundle);
+  return new Map(
+    rows.map((b) => [
+      b.id,
+      b.home === "person_home" && b.homePersonId ? { type: "person_home", personId: b.homePersonId } : { type: "practice_room" },
+    ]),
+  );
+}
+
+export async function allMoves() {
+  const rows = await db.select().from(schema.bundleMove).orderBy(asc(schema.bundleMove.at));
+  return rows.map((r) => ({ ...r, to: locFromRow(r) }));
+}
+
+/** bundleId → master carId on one leg of an event. */
+async function legAssignments(eventId: string, leg: "out" | "back") {
+  const rows = await db
+    .select({ bundleId: schema.eventBundle.bundleId, carId: schema.eventCar.carId })
+    .from(schema.eventBundle)
+    .innerJoin(schema.eventCar, eq(schema.eventBundle.eventCarId, schema.eventCar.id))
+    .where(and(eq(schema.eventBundle.eventId, eventId), eq(schema.eventBundle.leg, leg)));
+  return new Map(rows.map((r) => [r.bundleId, r.carId]));
+}
+
+/** Replace the event's generated moves with ones matching its current timeline and boards. */
+export async function regenerateEventMoves(
+  event: { id: string; preloadStart: Date | null; endMode: "return" | "continue" },
+  steps: ComputedStep[],
+) {
+  const [outCar, backCar, home] = await Promise.all([legAssignments(event.id, "out"), legAssignments(event.id, "back"), bundleHomes()]);
+  const moves = eventMoves({ eventId: event.id, steps, preloadStart: event.preloadStart, endMode: event.endMode, outCar, backCar, home });
+  await db.delete(schema.bundleMove).where(and(eq(schema.bundleMove.eventId, event.id), eq(schema.bundleMove.source, "event")));
+  if (moves.length) {
+    await db.insert(schema.bundleMove).values(
+      moves.map((m) => ({ bundleId: m.bundleId, at: m.at, ...locToRow(m.to), source: "event" as const, eventId: event.id, note: m.note })),
+    );
+  }
+}
+
+/** Where every bundle will be when this event's packing starts (ignoring the event's own moves). */
+export async function projectedLocations(eventId: string): Promise<{ at: Date | null; locs: Map<string, Loc> }> {
+  const [ev] = await db.select().from(schema.event).where(eq(schema.event.id, eventId));
+  if (!ev) return { at: null, locs: new Map() };
+  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  const timeline = computeTimeline(ev, steps, { out: ev.driveOutMin, back: ev.driveBackMin });
+  const at = loadTime(timeline.steps, ev.preloadStart) ?? ev.showStart;
+  const [moves, homes] = await Promise.all([allMoves(), bundleHomes()]);
+  const locs = new Map<string, Loc>();
+  for (const [bundleId, home] of homes) {
+    locs.set(bundleId, locationAt(bundleId, moves, home, at, { strict: true, excludeEventId: eventId }));
+  }
+  return { at, locs };
+}
+
+/**
+ * Outbound pre-fill for one car: gear that is already in this car, or that lives at the home of
+ * someone travelling in it, is put on the car (unless it is already assigned on the outbound leg).
+ */
+export async function autoAssignForCar(eventId: string, eventCarId: string) {
+  const [ec] = await db.select().from(schema.eventCar).where(eq(schema.eventCar.id, eventCarId));
+  if (!ec || ec.leg !== "out") return [];
+  const seats = await db.select({ personId: schema.eventSeat.personId }).from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, eventCarId));
+  const riders = new Set([ec.driverId, ...seats.map((s) => s.personId)].filter(Boolean) as string[]);
+  const [{ locs }, assigned] = await Promise.all([
+    projectedLocations(eventId),
+    db
+      .select({ bundleId: schema.eventBundle.bundleId })
+      .from(schema.eventBundle)
+      .where(and(eq(schema.eventBundle.eventId, eventId), eq(schema.eventBundle.leg, "out"))),
+  ]);
+  const taken = new Set(assigned.map((a) => a.bundleId));
+  const add: string[] = [];
+  for (const [bundleId, loc] of locs) {
+    if (taken.has(bundleId)) continue;
+    if (sameLoc(loc, { type: "car", carId: ec.carId }) || (loc.type === "person_home" && riders.has(loc.personId))) add.push(bundleId);
+  }
+  if (add.length) {
+    await db
+      .insert(schema.eventBundle)
+      .values(add.map((bundleId) => ({ eventId, leg: "out" as const, bundleId, eventCarId })))
+      .onConflictDoNothing();
+  }
+  return add;
+}
+
+/** Display names for locations. */
+export async function locationNamer() {
+  const [cars, people] = await Promise.all([
+    db.select({ id: schema.car.id, plate: schema.car.plate }).from(schema.car),
+    db.select({ id: schema.person.id, name: schema.person.name }).from(schema.person),
+  ]);
+  const plate = new Map(cars.map((c) => [c.id, c.plate]));
+  const name = new Map(people.map((p) => [p.id, p.name]));
+  return (l: Loc | null): string =>
+    !l ? "ismeretlen"
+    : l.type === "practice_room" ? "Próbaterem"
+    : l.type === "car" ? (plate.get(l.carId) ?? "törölt autó")
+    : `${name.get(l.personId) ?? "?"} otthona`;
+}
+
+/** Current location of the given bundles (now). */
+export async function currentLocations(bundleIds?: string[]) {
+  const [moves, homes] = await Promise.all([allMoves(), bundleHomes()]);
+  const now = new Date();
+  const out = new Map<string, Loc>();
+  for (const [id, home] of homes) {
+    if (bundleIds && !bundleIds.includes(id)) continue;
+    out.set(id, locationAt(id, moves, home, now));
+  }
+  return out;
+}
+

@@ -202,7 +202,14 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
         {car.bundles.map((b) => (
           <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="bg-amber-50 dark:bg-amber-950/40">
             <Package className="size-4 shrink-0" />
-            <span className="flex-1 truncate">{b.name}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">{b.name}</span>
+              {b.hint && (
+                <span className={b.warn ? "truncate text-xs text-amber-700 dark:text-amber-400" : "truncate text-xs text-muted-foreground"}>
+                  {b.hint}
+                </span>
+              )}
+            </span>
             <OpForm fields={{ op: "placeBundle", eventId, leg, bundleId: b.bundleId, eventCarId: "" }}>
               <Button type="submit" variant="ghost" size="icon-xs" aria-label="Kivétel">
                 <X />
@@ -210,16 +217,26 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
             </OpForm>
           </Chip>
         ))}
-        {board.poolBundles.length > 0 && (
+        {board.poolBundles.length + board.broughtBy.length > 0 || board.cars.some((o) => o.eventCarId !== car.eventCarId && o.bundles.length) ? (
           <OpForm fields={{ op: "placeBundle", eventId, leg, eventCarId: car.eventCarId }}>
             <AutoSelect name="bundleId" defaultValue="" aria-label="Cucc hozzáadása" className="text-muted-foreground">
               <option value="">+ cucc</option>
               {board.poolBundles.map((b) => (
                 <option key={b.bundleId} value={b.bundleId}>{b.name}</option>
               ))}
+              {board.broughtBy.map((b) => (
+                <option key={b.bundleId} value={b.bundleId}>{b.name} ({b.personName} hozza)</option>
+              ))}
+              {board.cars
+                .filter((o) => o.eventCarId !== car.eventCarId)
+                .flatMap((o) =>
+                  o.bundles.map((b) => (
+                    <option key={b.bundleId} value={b.bundleId}>{b.name} ({o.plate} autóból)</option>
+                  )),
+                )}
             </AutoSelect>
           </OpForm>
-        )}
+        ) : null}
       </div>
       {car.routeNote && <p className="text-xs text-amber-700">{car.routeNote}</p>}
     </Drop>
@@ -287,13 +304,34 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
           {board.poolBundles.map((b) => (
             <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="bg-amber-50 dark:bg-amber-950/40">
               <Package className="size-4" /> {b.name}
+              {b.where && <span className="text-xs text-muted-foreground">· {b.where}</span>}
             </Chip>
           ))}
           {!board.poolPeople.length && !board.poolBundles.length && (
             <span className="text-sm text-muted-foreground">Mindenki és minden cucc be van osztva.</span>
           )}
         </div>
+        {board.broughtBy.length > 0 && (
+          <ul className="mt-2 text-xs text-muted-foreground">
+            {board.broughtBy.map((b) => (
+              <li key={b.bundleId} data-brought={b.bundleId}>
+                <Package className="mr-1 inline size-3" />
+                {b.name}: {b.personName} hozza
+              </li>
+            ))}
+          </ul>
+        )}
       </Drop>
+      {board.instructions.length > 0 && (
+        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+          <div className="mb-1 font-medium">Átpakolás indulás előtt</div>
+          <ul className="list-disc pl-5">
+            {board.instructions.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </DndContext>
   );
 }

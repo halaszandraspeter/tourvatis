@@ -35,6 +35,8 @@ export const leg = pgEnum("leg", ["out", "back"]);
  */
 export const seatStop = pgEnum("seat_stop", ["none", "home", "enroute"]);
 export const returnMode = pgEnum("return_mode", ["mirror", "custom"]);
+export const locationType = pgEnum("location_type", ["practice_room", "car", "person_home"]);
+export const moveSource = pgEnum("move_source", ["event", "manual"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -267,6 +269,27 @@ export const eventBundle = pgTable(
   (t) => [uniqueIndex("event_bundle_leg_bundle_idx").on(t.eventId, t.leg, t.bundleId)],
 );
 
+/**
+ * "From `at` on, the bundle is at …". Current location = latest move with at <= now.
+ * Event moves are regenerated whenever the event changes; manual moves are kept.
+ */
+export const bundleMove = pgTable("bundle_move", {
+  id: uuid().primaryKey().defaultRandom(),
+  bundleId: uuid("bundle_id")
+    .notNull()
+    .references(() => bundle.id, { onDelete: "cascade" }),
+  at: timestamp({ withTimezone: true }).notNull(),
+  toType: locationType("to_type").notNull(),
+  toCarId: uuid("to_car_id").references(() => car.id, { onDelete: "set null" }),
+  toPersonId: uuid("to_person_id").references(() => person.id, { onDelete: "set null" }),
+  source: moveSource().notNull(),
+  eventId: uuid("event_id").references(() => event.id, { onDelete: "cascade" }),
+  /** e.g. "Bepakolás", "Bontás", "Kipakolás" for event moves. */
+  note: text(),
+  byPersonId: uuid("by_person_id").references(() => person.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Cache of Routes API answers. */
 export const routeCache = pgTable("route_cache", {
   key: text().primaryKey(),
@@ -300,6 +323,7 @@ export type EventPerson = typeof eventPerson.$inferSelect;
 export type EventCar = typeof eventCar.$inferSelect;
 export type EventSeat = typeof eventSeat.$inferSelect;
 export type Leg = (typeof leg.enumValues)[number];
+export type BundleMove = typeof bundleMove.$inferSelect;
 export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];

@@ -7,7 +7,10 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
 import { optText, parseForm, reqText } from "@/lib/form-data";
-import { logChange, requireAuth } from "@/lib/session";
+import { getMe, logChange, requireAuth } from "@/lib/session";
+import { parseLocalDateTime } from "@/lib/time";
+import { locToRow, type Loc } from "@/lib/gear";
+import { locationNamer } from "@/lib/gear-server";
 
 const BundleForm = z.object({
   id: z.string().optional(),
@@ -61,4 +64,44 @@ export async function deleteBundle(_prev: ActionResult, fd: FormData): Promise<A
   if (b) await logChange("bundle", id, `Cucc törölve: ${b.name}`);
   revalidatePath("/cuccok");
   redirect("/cuccok");
+}
+
+const MoveForm = z.object({
+  bundleId: z.string().uuid(),
+  /** "practice_room" | "car:<uuid>" | "person:<uuid>" */
+  to: z.string().regex(/^(practice_room|car:[0-9a-f-]{36}|person:[0-9a-f-]{36})$/, "Válaszd ki, hová került"),
+  at: z.string().catch(""),
+  note: optText,
+});
+
+/** Manual move: "the bass amp is now at Bence's place". */
+export async function moveBundle(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = parseForm(MoveForm, fd);
+  if (!parsed.success) return { error: parsed.error };
+  const { bundleId, to, at, note } = parsed.data;
+  const when = at ? parseLocalDateTime(at) : new Date();
+  if (!when) return { error: "Érvénytelen időpont" };
+  const loc: Loc =
+    to === "practice_room" ? { type: "practice_room" }
+    : to.startsWith("car:") ? { type: "car", carId: to.slice(4) }
+    : { type: "person_home", personId: to.slice(7) };
+  const [[b], me, nameLoc] = await Promise.all([
+    db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, bundleId)),
+    getMe(),
+    locationNamer(),
+  ]);
+  if (!b) return { error: "Nincs ilyen cucc" };
+  await db.insert(schema.bundleMove).values({
+    bundleId,
+    at: when,
+    ...locToRow(loc),
+    source: "manual",
+    note,
+    byPersonId: me?.id ?? null,
+  });
+  await logChange("bundle", bundleId, `Áthelyezve: ${b.name} → ${nameLoc(loc)}`);
+  revalidatePath(`/cuccok/${bundleId}`);
+  revalidatePath("/cuccok");
+  return { ok: true };
 }
