@@ -1,10 +1,7 @@
 import Link from "next/link";
-import { Avatar } from "@/components/avatar";
 import { DateTile } from "@/components/date-tile";
 import { SectionTitle } from "@/components/section-title";
-import { ACCENTS } from "@/lib/colors";
-import { cn } from "@/lib/utils";
-import { ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, Package, Phone } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, Phone } from "lucide-react";
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
@@ -40,11 +37,19 @@ function myCar(board: Board | undefined, meId: string) {
 const byTime = (a: BoardSeat, b: BoardSeat) => (a.at?.getTime() ?? Infinity) - (b.at?.getTime() ?? Infinity);
 
 /** My own steps before getting there: leaving home, the pickups I make. */
-function beforeRows(board: Board | undefined, me: Attendee): PersonalRow[] {
+function beforeRows(board: Board | undefined, me: Attendee, bring: string[]): PersonalRow[] {
+  const remind = bring.length ? `Ne hagyd otthon: ${bring.join(", ")}` : null;
   const mine = myCar(board, me.person.id);
   if (mine?.driving) {
     return [
-      { key: "leave", at: mine.car.schedule.start, kind: "leave", label: `Indulás otthonról · te vezetsz (${mine.car.name})` },
+      {
+        key: "leave",
+        at: mine.car.schedule.start,
+        kind: "leave",
+        label: `Indulás otthonról · te vezetsz (${mine.car.name})`,
+        sub: mine.others.length ? `veled: ${mine.others.join(", ")}` : null,
+        remind,
+      },
       ...mine.car.passengers
         .filter((p) => p.stop === "home")
         .sort(byTime)
@@ -62,8 +67,8 @@ function beforeRows(board: Board | undefined, me: Attendee): PersonalRow[] {
     const seat = mine.car.passengers.find((p) => p.personId === me.person.id)!;
     return [
       seat.stop === "home"
-        ? { key: "leave", at: seat.at, kind: "pickup", label: `Légy kész: ${mine.car.driver?.name ?? "?"} felvesz`, sub: mine.car.name }
-        : { key: "leave", at: mine.car.schedule.start, kind: "leave", label: `Indulás ${mine.car.driver?.name ?? "?"} autójával`, sub: mine.car.name },
+        ? { key: "leave", at: seat.at, kind: "pickup", label: `Légy kész: ${mine.car.driver?.name ?? "?"} felvesz`, sub: mine.car.name, remind }
+        : { key: "leave", at: mine.car.schedule.start, kind: "leave", label: `Indulás ${mine.car.driver?.name ?? "?"} autójával`, sub: mine.car.name, remind },
     ];
   }
   if (me.gather?.kind === "self") {
@@ -74,6 +79,7 @@ function beforeRows(board: Board | undefined, me: Attendee): PersonalRow[] {
         kind: "leave",
         label: me.ep.goesDirect ? "Indulás otthonról, egyenesen a helyszínre" : "Indulás otthonról",
         sub: me.gatherNote ?? (me.gather.travelMin != null ? `${me.gather.travelMin} perc saját úton` : null),
+        remind,
       },
     ];
   }
@@ -92,7 +98,7 @@ function afterRows(board: Board | undefined, me: Attendee): PersonalRow[] {
           key: `drop-${p.personId}`,
           at: p.at,
           kind: "dropoff",
-          label: `Kiteszed: ${p.name}`,
+          label: `Leteszed: ${p.name}`,
           sub: p.address ?? "nincs cím megadva",
           href: p.address ? mapsLink({ address: p.address }) : null,
         })),
@@ -137,13 +143,35 @@ export default async function MyDayPage() {
   const going = Boolean(mine?.ep.attending);
   const boardOf = (step: { id: string } | null | undefined) => (step ? nextEvent?.boards.find((b) => b.stepId === step.id) : undefined);
   const moves = nextEvent?.moves;
-  const out = nextEvent && going ? myCar(boardOf(moves?.out), me.id) : null;
-  const back = nextEvent && going ? myCar(boardOf(moves?.back), me.id) : null;
-  const bring = nextEvent && going ? nextEvent.boards.flatMap((b) => b.broughtBy).filter((b) => b.personName === me.name) : [];
+  const bring = nextEvent && going ? nextEvent.homeGear.filter((g) => g.personId === me.id).map((g) => g.name) : [];
+  // The band's trips: my car, who rides with me (and who changes into it), what's in it.
+  const tripDetails = new Map(
+    (nextEvent && going ? nextEvent.boards.filter((b) => b.moveType === "band") : []).flatMap((b) => {
+      const m = myCar(b, me.id);
+      if (!m) return [];
+      return [
+        [
+          b.stepId,
+          {
+            carName: m.car.name,
+            color: m.car.color,
+            driving: m.driving,
+            driverName: m.car.driver?.name ?? null,
+            people: m.car.passengers
+              .filter((p) => p.personId !== me.id)
+              .map((p) => ({ name: p.name, note: p.fromCar ? `átszáll ide: ${p.fromCar} autóból` : p.stop === "enroute" ? "útközben száll be / ki" : null })),
+            gear: m.car.bundles.map((x) => x.name),
+            fromCar: m.car.passengers.find((p) => p.personId === me.id)?.fromCar ?? null,
+          },
+        ] as const,
+      ];
+    }),
+  );
+  const issues = nextEvent && going ? nextEvent.boards.filter((b) => b.warnings.length > 0) : [];
   const personal =
     mine && going
       ? {
-          before: beforeRows(boardOf(moves?.gather), mine),
+          before: beforeRows(boardOf(moves?.gather), mine, bring),
           after: afterRows(boardOf(moves?.disperse), mine),
           beforeStepId: moves?.gather?.id ?? null,
           afterStepId: moves?.disperse?.id ?? null,
@@ -170,7 +198,14 @@ export default async function MyDayPage() {
       <div>
         <KeyTimes steps={nextEvent.timeline.steps} className="mb-2" />
         <WeatherSummary weather={weather} labelOf={labelOf} />
-        <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={current} weather={weather?.byStep} personal={personal} />
+        <TimelineCompact
+          steps={nextEvent.timeline.steps}
+          venueName={venue?.name ?? "Helyszín"}
+          now={current}
+          weather={weather?.byStep}
+          personal={personal}
+          trips={tripDetails}
+        />
       </div>
     );
 
@@ -217,28 +252,17 @@ export default async function MyDayPage() {
             </div>
           )}
 
-          {going && (out || bring.length > 0) && (
-            <div className="flex flex-col gap-1.5 text-sm">
-              {out && (
-                <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[out.car.color].border, ACCENTS[out.car.color].soft)} data-testid="my-car-out">
-                  <Avatar kind="car" name={out.car.name} pictureId={out.car.pictureId} color={out.car.color} size="sm" />
-                  <div>
-                    <span className="font-medium">Oda: <span className="font-mono">{out.car.name}</span></span>
-                    {out.driving ? " · te vezetsz" : ""}
-                    {out.others.length > 0 && <span className="text-muted-foreground"> · veled: {out.others.join(", ")}</span>}
-                    {out.car.bundles.length > 0 && (
-                      <div className="text-muted-foreground">Az autóban: {out.car.bundles.map((b) => b.name).join(", ")}</div>
-                    )}
-                  </div>
-                </div>
-              )}
-              {bring.length > 0 && (
-                <div className="flex gap-2 rounded-lg border-l-4 border-amber-400 bg-amber-50 p-2 dark:border-amber-700 dark:bg-amber-950/40">
-                  <Package className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                  <div><span className="font-medium">Te hozod:</span> {bring.map((b) => b.name).join(", ")}</div>
-                </div>
-              )}
-            </div>
+          {issues.length > 0 && (
+            <Link
+              href={`/esemenyek/${nextEvent.event.id}`}
+              className="flex gap-2 rounded-lg border border-amber-700 bg-amber-950/40 p-2 text-sm text-amber-200"
+              data-testid="my-issues"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Ellentmondás a beosztásban: {issues.map((b) => `${b.label} (${b.warnings.length})`).join(", ")}. Nézd meg az eseménynél.
+              </span>
+            </Link>
           )}
 
           <Suspense fallback={runSheet(null)}>
@@ -246,17 +270,6 @@ export default async function MyDayPage() {
               {runSheet}
             </WithWeather>
           </Suspense>
-
-          {going && back && (
-            <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[back.car.color].border, ACCENTS[back.car.color].soft)} data-testid="my-car-back">
-              <Avatar kind="car" name={back.car.name} pictureId={back.car.pictureId} color={back.car.color} size="sm" />
-              <div>
-                <span className="font-medium">Vissza: <span className="font-mono">{back.car.name}</span></span>
-                {back.driving ? " · te vezetsz" : ""}
-                {back.others.length > 0 && <span className="text-muted-foreground"> · veled: {back.others.join(", ")}</span>}
-              </div>
-            </div>
-          )}
 
           {venue && (
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">

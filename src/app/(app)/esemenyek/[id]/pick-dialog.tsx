@@ -1,0 +1,133 @@
+"use client";
+
+import { useRef, useState, type ReactNode } from "react";
+import { Check, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export type PickItem = { id: string; label: string; sub?: string | null; avatar?: ReactNode };
+export type PickGroup = { title: string; items: PickItem[] };
+
+/**
+ * "+ utas" / "+ cucc": a button that opens a list to tick several items and add them at once.
+ * Renders nothing when there is nothing left to pick.
+ */
+export function PickDialog({
+  label,
+  title,
+  groups,
+  onConfirm,
+  testId,
+}: {
+  label: string;
+  title: string;
+  groups: PickGroup[];
+  onConfirm: (ids: string[]) => void;
+  testId?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const shown = groups.filter((g) => g.items.length > 0);
+  if (!shown.length) return null;
+
+  const toggle = (id: string) =>
+    setPicked((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const close = () => {
+    dialog.current?.close();
+    setPicked(new Set());
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start border-dashed text-muted-foreground"
+        onClick={() => dialog.current?.showModal()}
+        data-testid={testId}
+      >
+        <Plus /> {label}
+      </Button>
+      <dialog
+        ref={dialog}
+        onClose={() => setPicked(new Set())}
+        onClick={(e) => {
+          if (e.target === dialog.current) close();
+        }}
+        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60"
+      >
+        <div className="flex items-center justify-between border-b px-4 py-3">
+          <h2 className="font-semibold">{title}</h2>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={close}>
+            <X />
+          </Button>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto px-2 py-2">
+          {shown.map((g) => (
+            <div key={g.title} className="mb-2">
+              <div className="px-2 py-1 text-xs font-medium text-muted-foreground uppercase">{g.title}</div>
+              <ul className="flex flex-col">
+                {g.items.map((it) => {
+                  const on = picked.has(it.id);
+                  return (
+                    <li key={it.id}>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={on}
+                        data-pick={it.label}
+                        onClick={() => toggle(it.id)}
+                        className={cn(
+                          "flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-muted",
+                          on && "bg-primary/15",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "flex size-5 shrink-0 items-center justify-center rounded-md border",
+                            on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50",
+                          )}
+                          aria-hidden
+                        >
+                          {on && <Check className="size-3.5" />}
+                        </span>
+                        {it.avatar}
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">{it.label}</span>
+                          {it.sub && <span className="truncate text-xs text-muted-foreground">{it.sub}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2 border-t px-4 py-3">
+          <Button type="button" variant="ghost" onClick={close}>
+            Mégse
+          </Button>
+          <Button
+            type="button"
+            disabled={picked.size === 0}
+            onClick={() => {
+              const ids = [...picked];
+              close();
+              onConfirm(ids);
+            }}
+            data-testid={testId ? `${testId}-ok` : undefined}
+          >
+            Hozzáadás{picked.size ? ` (${picked.size})` : ""}
+          </Button>
+        </div>
+      </dialog>
+    </>
+  );
+}

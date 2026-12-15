@@ -13,6 +13,11 @@ import { moveType } from "@/lib/timeline";
 
 const optId = z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable());
 
+const ids = z
+  .string()
+  .transform((v) => v.split(",").filter(Boolean))
+  .pipe(z.array(z.uuid()).min(1, "Válassz legalább egyet"));
+
 const Op = z.discriminatedUnion("op", [
   /** pick: "car:<id>" a registered car, "person:<id>" that person's own car (no plate) */
   z.object({ op: z.literal("addCar"), stepId: z.uuid(), pick: z.string().regex(/^(car|person):[0-9a-f-]{36}$/, "Válassz autót") }),
@@ -28,6 +33,9 @@ const Op = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("setStop"), seatId: z.uuid(), stop: z.enum(["none", "home", "enroute"]) }),
   z.object({ op: z.literal("placeBundle"), stepId: z.uuid(), bundleId: z.uuid(), eventCarId: optId }),
+  /** several passengers / several pieces of gear into one car at once (comma-separated ids) */
+  z.object({ op: z.literal("placePeople"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
+  z.object({ op: z.literal("placeBundles"), stepId: z.uuid(), eventCarId: z.uuid(), bundleIds: ids }),
   /** fill again from the move it is copied from */
   z.object({ op: z.literal("copySource"), stepId: z.uuid() }),
   z.object({ op: z.literal("clearMove"), stepId: z.uuid() }),
@@ -180,6 +188,36 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         summary = `${name} → ${r.name}`;
       }
       if (joined) summary += " · résztvevő lett";
+      break;
+    }
+    case "placePeople": {
+      const r = await carRow(op.eventCarId);
+      if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
+      touchedCar = op.eventCarId;
+      const [{ n }] = await db.select({ n: count() }).from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, op.eventCarId));
+      const stop = kind === "band" ? ("none" as const) : ("home" as const);
+      const names: string[] = [];
+      for (const [i, personId] of op.personIds.entries()) {
+        await removePersonFromMove(stepId, personId);
+        const joined = await ensureAttending(eventId, personId);
+        await db.insert(schema.eventSeat).values({ eventCarId: op.eventCarId, personId, stop, sort: n + i });
+        names.push(`${await nameOf(personId)}${joined ? " (résztvevő lett)" : ""}`);
+      }
+      summary = `${names.join(", ")} → ${r.name}`;
+      break;
+    }
+    case "placeBundles": {
+      const r = await carRow(op.eventCarId);
+      if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
+      if (!r.ec.carId) return { error: "Cuccot csak rendszámos autóba lehet tenni" };
+      const names: string[] = [];
+      for (const bundleId of op.bundleIds) {
+        await db.delete(schema.eventBundle).where(and(eq(schema.eventBundle.stepId, stepId), eq(schema.eventBundle.bundleId, bundleId)));
+        await db.insert(schema.eventBundle).values({ eventId, stepId, bundleId, eventCarId: op.eventCarId });
+        const [b] = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, bundleId));
+        names.push(b?.name ?? "?");
+      }
+      summary = `${names.join(", ")} → ${r.name}`;
       break;
     }
     case "setStop": {

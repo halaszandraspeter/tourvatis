@@ -20,6 +20,10 @@ export type BoardSeat = {
   stop: SeatStop;
   at: Date | null;
   address: string | null;
+  /** The car this person sat in on the move before, when it was a different one. */
+  fromCar?: string | null;
+  /** Band moves: already travelling with the band (sat in a car on an earlier band move). */
+  rodeBand?: boolean;
 };
 export type BoardPerson = { personId: string; name: string; pictureId?: string | null };
 export type BoardBundle = { bundleId: string; name: string; size?: BundleSize | null; pictureId?: string | null };
@@ -279,6 +283,26 @@ export async function loadEvent(id: string) {
   };
   const boards = moveSteps.filter((s) => s.skipReason === null).map(buildBoard);
 
+  // Who sat in which car on the moves before: changing cars, and already riding with the band.
+  const lastCar = new Map<string, string>();
+  const inBand = new Set<string>();
+  for (const b of boards) {
+    for (const c of b.cars) {
+      for (const p of c.passengers) {
+        const prev = lastCar.get(p.personId);
+        p.fromCar = prev && prev !== c.name ? prev : null;
+        p.rodeBand = b.moveType === "band" && inBand.has(p.personId);
+      }
+    }
+    for (const c of b.cars) {
+      for (const pid of [c.driver?.personId, ...c.passengers.map((p) => p.personId)]) {
+        if (!pid) continue;
+        lastCar.set(pid, c.name);
+        if (b.moveType === "band") inBand.add(pid);
+      }
+    }
+  }
+
   // Contradictions between a move someone edited and the move it was first copied from.
   for (const b of boards) {
     if (!b.own || !b.sourceLabel) continue;
@@ -350,9 +374,18 @@ export async function loadEvent(id: string) {
     })
     .sort((a, b) => a.name.localeCompare(b.name, "hu"));
 
+  /** Gear that leaves from someone's home for this event (in a car, or brought by them). */
+  const homeGear = firstBoard
+    ? [...firstBoard.cars.flatMap((c) => c.bundles), ...firstBoard.broughtBy].flatMap((b) => {
+        const loc = projected.locs.get(b.bundleId);
+        return loc?.type === "person_home" ? [{ bundleId: b.bundleId, name: b.name, personId: loc.personId }] : [];
+      })
+    : [];
+
   return {
     ...row,
     steps,
+    homeGear,
     timeline,
     attendees,
     settings,

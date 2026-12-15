@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
-import { Car, House, MapPin, UserRound, type LucideIcon } from "lucide-react";
+import { Car, ChevronDown, House, MapPin, Package, UserRound, type LucideIcon } from "lucide-react";
+import { ACCENTS, type AccentKey } from "@/lib/colors";
 import { stepAccent } from "@/lib/phase";
 import { iconOf, stepStatus } from "@/lib/step-visual";
 import { stepLabel, type ComputedStep } from "@/lib/timeline";
@@ -21,6 +22,20 @@ export type PersonalRow = {
   sub?: string | null;
   /** map link for an address */
   href?: string | null;
+  /** e.g. gear to bring from home */
+  remind?: string | null;
+};
+
+/** My car on one of the band's trips, shown when the trip row is opened. */
+export type TripDetail = {
+  carName: string;
+  color: AccentKey;
+  driving: boolean;
+  driverName: string | null;
+  people: { name: string; note: string | null }[];
+  gear: string[];
+  /** I change into this car from another one */
+  fromCar: string | null;
 };
 
 const ROW_ICON: Record<PersonalRow["kind"], LucideIcon> = { leave: House, pickup: UserRound, dropoff: UserRound, home: House };
@@ -45,6 +60,11 @@ function Personal({ row }: { row: PersonalRow }) {
           ) : (
             <span className="text-xs text-muted-foreground">{row.sub}</span>
           ))}
+        {row.remind && (
+          <span className="mt-1 flex items-start gap-1 rounded-md bg-amber-950/50 px-2 py-1 text-xs font-medium text-amber-200" data-testid="remind">
+            <Package className="mt-px size-3.5 shrink-0" /> {row.remind}
+          </span>
+        )}
       </span>
     </li>
   );
@@ -60,12 +80,14 @@ export function TimelineCompact({
   now,
   weather,
   personal,
+  trips,
 }: {
   steps: ComputedStep[];
   venueName: string;
   now: Date;
   weather?: Map<string, WeatherSlot> | null;
   personal?: { before: PersonalRow[]; after: PersonalRow[]; beforeStepId: string | null; afterStepId: string | null };
+  trips?: Map<string, TripDetail>;
 }) {
   const active = steps.filter((s) => s.start && s.skipReason === null);
   const beforeId = personal?.beforeStepId ?? active[0]?.id;
@@ -84,19 +106,8 @@ export function TimelineCompact({
             return (
               <Fragment key={s.id}>
                 {before}
-                <li className={cn("flex items-center gap-2", status === "past" && "opacity-50")} data-step="move" data-move="band">
-                  <span className={cn(TIME, "py-3 font-semibold text-sky-800 dark:text-sky-300")}>{formatTime(s.start!)}</span>
-                  <span className={cn(NODE, "self-stretch items-center")} aria-hidden>
-                    <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-sky-500 dark:bg-sky-600" />
-                    <span className="relative flex size-7 items-center justify-center rounded-full bg-sky-600 text-white ring-4 ring-background">
-                      <Car className="size-3.5" />
-                    </span>
-                  </span>
-                  <span className="min-w-0 flex-1 text-sky-900 dark:text-sky-200">
-                    indulás → <span className="font-medium">{to}</span>
-                    {s.end && <span className="text-muted-foreground"> · érk. {formatTime(s.end)}</span>}
-                    {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 text-xs text-primary-foreground">úton</span>}
-                  </span>
+                <li className={cn(status === "past" && "opacity-50")} data-step="move" data-move="band">
+                  <Trip step={s} to={to} status={status} detail={trips?.get(s.id)} />
                 </li>
                 {after}
               </Fragment>
@@ -146,5 +157,57 @@ export function TimelineCompact({
         })}
       </ol>
     </div>
+  );
+}
+
+function Trip({ step, to, status, detail }: { step: ComputedStep; to: string; status: ReturnType<typeof stepStatus>; detail?: TripDetail }) {
+  const row = (
+    <span className="flex items-center gap-2">
+      <span className={cn(TIME, "py-3 font-semibold text-sky-300")}>{formatTime(step.start!)}</span>
+      <span className={cn(NODE, "self-stretch items-center")} aria-hidden>
+        <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-sky-600" />
+        <span className="relative flex size-7 items-center justify-center rounded-full bg-sky-600 text-white ring-4 ring-background">
+          <Car className="size-3.5" />
+        </span>
+      </span>
+      <span className="min-w-0 flex-1 text-sky-200">
+        indulás → <span className="font-medium">{to}</span>
+        {step.end && <span className="text-muted-foreground"> · érk. {formatTime(step.end)}</span>}
+        {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 text-xs text-primary-foreground">úton</span>}
+        {detail && <span className="block text-xs text-muted-foreground">{detail.driving ? "te vezetsz" : `${detail.driverName ?? "?"} vezet`} · {detail.carName}</span>}
+      </span>
+      {detail && <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />}
+    </span>
+  );
+  if (!detail) return row;
+  const a = ACCENTS[detail.color];
+  return (
+    <details className="group" data-testid="trip">
+      <summary className="cursor-pointer list-none">{row}</summary>
+      <div className={cn("mb-2 ml-[5rem] flex flex-col gap-1.5 rounded-lg border-l-4 p-2.5 text-sm", a.border, a.soft)} data-testid="trip-detail">
+        <span className="font-medium">
+          <span className="font-mono">{detail.carName}</span>
+          {detail.driving ? " · te vezetsz" : detail.driverName ? ` · ${detail.driverName} vezet` : ""}
+        </span>
+        {detail.fromCar && <span className="text-xs text-sky-300">Átszállsz ide: {detail.fromCar} autóból</span>}
+        {detail.people.length > 0 ? (
+          <ul className="flex flex-col gap-0.5">
+            {detail.people.map((p) => (
+              <li key={p.name} className="flex items-center gap-1.5">
+                <UserRound className="size-3.5 shrink-0 text-muted-foreground" /> {p.name}
+                {p.note && <span className="text-xs text-sky-300">· {p.note}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="text-xs text-muted-foreground">Nincs más utas.</span>
+        )}
+        {detail.gear.length > 0 && (
+          <span className="flex items-start gap-1.5 text-muted-foreground">
+            <Package className="mt-0.5 size-3.5 shrink-0 text-amber-400" /> {detail.gear.join(", ")}
+          </span>
+        )}
+      </div>
+    </details>
   );
 }

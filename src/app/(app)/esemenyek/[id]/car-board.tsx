@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -23,6 +23,7 @@ import { stopLabel } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { boardAction, boardFormAction } from "./board-actions";
+import { PickDialog } from "./pick-dialog";
 
 type Person = BoardPerson;
 /** Active people not coming yet; choosing one in a car adds them to the event. */
@@ -46,7 +47,8 @@ type Move =
   | { kind: "clearDriver"; eventCarId: string }
   | { kind: "removeCar"; eventCarId: string }
   | { kind: "addCar"; pick: string }
-  | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute" };
+  | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute" }
+  | { kind: "many"; moves: Move[] };
 
 /** The optimistic counterpart of a board form submission (null: wait for the server). */
 function moveOf(f: Record<string, string>): Move | null {
@@ -63,6 +65,10 @@ function moveOf(f: Record<string, string>): Move | null {
       return f.pick ? { kind: "addCar", pick: f.pick } : null;
     case "setStop":
       return { kind: "setStop", seatId: f.seatId, stop: f.stop as "none" | "home" | "enroute" };
+    case "placePeople":
+      return { kind: "many", moves: f.personIds.split(",").map((personId) => ({ kind: "person", personId, to: { eventCarId: f.eventCarId, role: "passenger" } })) };
+    case "placeBundles":
+      return { kind: "many", moves: f.bundleIds.split(",").map((bundleId) => ({ kind: "bundle", bundleId, to: f.eventCarId })) };
     default:
       return null;
   }
@@ -70,6 +76,7 @@ function moveOf(f: Record<string, string>): Move | null {
 
 /** Optimistic version of the server's board operations (times are refreshed by the server). */
 function applyMove(board: Board, m: Move): Board {
+  if (m.kind === "many") return m.moves.reduce(applyMove, board);
   const cars = board.cars.map((c) => ({ ...c, passengers: [...c.passengers], bundles: [...c.bundles] }));
   if (m.kind === "clearDriver") {
     const c = cars.find((x) => x.eventCarId === m.eventCarId);
@@ -284,6 +291,8 @@ function routeLine(board: Board, car: BoardCar) {
 
 function CarCard({ car, board, attending }: { car: BoardCar; board: Board; attending: Person[] }) {
   const stepId = board.stepId;
+  const run = useContext(RunContext);
+  const candidates = useContext(CandidatesContext);
   const a = ACCENTS[car.color];
   if (car.eventCarId.startsWith("tmp-")) {
     return (
@@ -295,7 +304,8 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
   }
   const used = car.passengers.length + (car.driver ? 1 : 0);
   const cargo = cargoInfo(car, car.bundles.map((b) => b.size), used);
-  const otherCars = board.cars.filter((o) => o.eventCarId !== car.eventCarId && o.bundles.length);
+  const otherCarsAll = board.cars.filter((o) => o.eventCarId !== car.eventCarId && !o.eventCarId.startsWith("tmp-"));
+  const otherCars = otherCarsAll.filter((o) => o.bundles.length);
   const stops = stopLabel[board.moveType] as Record<string, string>;
   const gear = board.gear && car.carId != null;
   return (
@@ -370,28 +380,64 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
                   </Button>
                 </OpForm>
               </div>
+              {p.fromCar && (
+                <span className="text-xs text-sky-300" data-testid="from-car">átszáll ide: {p.fromCar} autóból</span>
+              )}
               {!p.seatId.startsWith("tmp-") && (
-                <OpForm fields={{ op: "setStop", seatId: p.seatId }}>
-                  <AutoSelect name="stop" defaultValue={p.stop} key={p.stop} className="h-7 text-xs" aria-label={`${p.name}: hol száll be/ki`}>
-                    {Object.entries(stops).map(([k, label]) => (
-                      <option key={k} value={k}>{label}</option>
-                    ))}
-                    {!(p.stop in stops) && <option value={p.stop}>{p.stop}</option>}
-                  </AutoSelect>
-                </OpForm>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Already riding with the band: they only stay or change car. */}
+                  {p.rodeBand ? (
+                    p.stop === "enroute" && <span className="text-xs text-muted-foreground">{stops.enroute}</span>
+                  ) : (
+                    <OpForm fields={{ op: "setStop", seatId: p.seatId }}>
+                      <AutoSelect name="stop" defaultValue={p.stop} key={p.stop} className="h-7 text-xs" aria-label={`${p.name}: hol száll be/ki`}>
+                        {Object.entries(stops).map(([k, label]) => (
+                          <option key={k} value={k}>{label}</option>
+                        ))}
+                        {!(p.stop in stops) && <option value={p.stop}>{p.stop}</option>}
+                      </AutoSelect>
+                    </OpForm>
+                  )}
+                  {otherCarsAll.length > 0 && (
+                    <OpForm fields={{ op: "placePerson", stepId, personId: p.personId, role: "passenger" }}>
+                      <AutoSelect name="eventCarId" defaultValue="" className="h-7 text-xs" aria-label={`${p.name}: másik autóba`}>
+                        <option value="">Másik autóba…</option>
+                        {otherCarsAll.map((o) => (
+                          <option key={o.eventCarId} value={o.eventCarId}>{o.name}</option>
+                        ))}
+                      </AutoSelect>
+                    </OpForm>
+                  )}
+                </div>
               )}
             </div>
           </Chip>
         ))}
-        <OpForm fields={{ op: "placePerson", stepId, eventCarId: car.eventCarId, role: "passenger" }}>
-          <AutoSelect name="personId" defaultValue="" key={car.passengers.length} aria-label="Utas hozzáadása" className="text-muted-foreground">
-            <option value="">+ utas</option>
-            {board.poolPeople.map((p) => (
-              <option key={p.personId} value={p.personId}>{p.name}</option>
-            ))}
-            <CandidateOptions />
-          </AutoSelect>
-        </OpForm>
+        <PickDialog
+          label="utas"
+          title={`Utasok: ${car.name}`}
+          testId="add-people"
+          groups={[
+            {
+              title: POOL_TITLE[board.moveType],
+              items: board.poolPeople.map((p) => ({
+                id: p.personId,
+                label: p.name,
+                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />,
+              })),
+            },
+            {
+              title: "Még nem jön – hozzáadás",
+              items: candidates.map((p) => ({
+                id: p.personId,
+                label: p.name,
+                sub: p.crew ? "stáb/vendég" : null,
+                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />,
+              })),
+            },
+          ]}
+          onConfirm={(personIds) => run?.({ op: "placePeople", stepId, eventCarId: car.eventCarId, personIds: personIds.join(",") })}
+        />
       </div>
 
       {gear && (
@@ -415,31 +461,46 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
             </OpForm>
           </Chip>
         ))}
-        {board.poolBundles.length + board.broughtBy.length + board.otherBundles.length > 0 || otherCars.length ? (
-          <OpForm fields={{ op: "placeBundle", stepId, eventCarId: car.eventCarId }}>
-            <AutoSelect name="bundleId" defaultValue="" key={car.bundles.length} aria-label="Cucc hozzáadása" className="text-muted-foreground">
-              <option value="">+ cucc</option>
-              {board.poolBundles.map((b) => (
-                <option key={b.bundleId} value={b.bundleId}>{b.name}</option>
-              ))}
-              {board.broughtBy.map((b) => (
-                <option key={b.bundleId} value={b.bundleId}>{b.name} ({b.personName} hozza)</option>
-              ))}
-              {otherCars.flatMap((o) =>
-                o.bundles.map((b) => (
-                  <option key={b.bundleId} value={b.bundleId}>{b.name} ({o.name} autóból)</option>
-                )),
-              )}
-              {board.otherBundles.length > 0 && (
-                <optgroup label="Nincs a listán">
-                  {board.otherBundles.map((b) => (
-                    <option key={b.bundleId} value={b.bundleId}>{b.name}</option>
-                  ))}
-                </optgroup>
-              )}
-            </AutoSelect>
-          </OpForm>
-        ) : null}
+        <PickDialog
+          label="cucc"
+          title={`Cucc: ${car.name}`}
+          testId="add-gear"
+          groups={[
+            {
+              title: "Nincs beosztva",
+              items: board.poolBundles.map((b) => ({
+                id: b.bundleId,
+                label: b.name,
+                sub: b.where ?? null,
+                avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
+              })),
+            },
+            {
+              title: "Valaki hozza otthonról",
+              items: board.broughtBy.map((b) => ({ id: b.bundleId, label: b.name, sub: `${b.personName} hozza` })),
+            },
+            {
+              title: "Másik autóból",
+              items: otherCars.flatMap((o) =>
+                o.bundles.map((b) => ({
+                  id: b.bundleId,
+                  label: b.name,
+                  sub: o.name,
+                  avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
+                })),
+              ),
+            },
+            {
+              title: "Nincs a listán",
+              items: board.otherBundles.map((b) => ({
+                id: b.bundleId,
+                label: b.name,
+                avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
+              })),
+            },
+          ]}
+          onConfirm={(bundleIds) => run?.({ op: "placeBundles", stepId, eventCarId: car.eventCarId, bundleIds: bundleIds.join(",") })}
+        />
         {cargo.unknown > 0 && (
           <p className="text-xs text-muted-foreground">{cargo.unknown} cucc méretét nem adtátok meg, azt nem számoltuk a helynél.</p>
         )}
@@ -470,23 +531,10 @@ export function MoveBoard({
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const own = serverBoard.own;
-  const stepId = serverBoard.stepId;
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
   );
-
-  // Opening a copied move "takes it over": from then on it no longer follows its source.
-  useEffect(() => {
-    if (own) return;
-    const details = root.current?.closest("details");
-    if (!details) return;
-    const onToggle = () => {
-      if (details.open) void boardAction(fd({ op: "own", stepId }));
-    };
-    details.addEventListener("toggle", onToggle);
-    return () => details.removeEventListener("toggle", onToggle);
-  }, [own, stepId]);
 
   function onDragEnd(e: DragEndEvent) {
     if (!e.over) return;
@@ -508,8 +556,12 @@ export function MoveBoard({
 
   function run(fields: Record<string, string>, base: Move | null = moveOf(fields)) {
     // Someone not on the event yet: name them in the optimistic move (they are not in the pool).
-    const candidate = base?.kind === "person" ? candidates.find((x) => x.personId === base.personId) : undefined;
-    const move: Move | null = base?.kind === "person" && candidate ? { ...base, name: candidate.name } : base;
+    const named = (m: Move): Move => {
+      if (m.kind === "many") return { ...m, moves: m.moves.map(named) };
+      const candidate = m.kind === "person" ? candidates.find((x) => x.personId === m.personId) : undefined;
+      return m.kind === "person" && candidate ? { ...m, name: candidate.name } : m;
+    };
+    const move: Move | null = base && named(base);
     startTransition(async () => {
       if (move) addMove(move);
       const res = await boardAction(fd(fields));
@@ -525,7 +577,7 @@ export function MoveBoard({
       <div ref={root} className="flex flex-col gap-2" data-testid="move-board" data-move={board.moveType}>
       {board.sourceLabel && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {own ? `Saját beosztás („${board.sourceLabel}” alapján indult).` : `„${board.sourceLabel}” alapján, tükrözve – ha megnyitod vagy módosítod, külön életet kezd.`}
+          {own ? `Saját beosztás („${board.sourceLabel}” alapján indult).` : `„${board.sourceLabel}” alapján, tükrözve – amíg itt nem módosítasz, követi a változásait.`}
           <OpForm fields={{ op: "copySource", stepId: board.stepId }}>
             <Button type="submit" variant="outline" size="sm">Újra „{board.sourceLabel}” alapján</Button>
           </OpForm>
