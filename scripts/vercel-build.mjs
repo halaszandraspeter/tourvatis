@@ -11,7 +11,13 @@ if (process.env.VERCEL_ENV === "production") {
     console.error("DATABASE_URL is not set for Production — connect the Neon database in Vercel.");
     process.exit(1);
   }
-  run("npx drizzle-kit migrate");
+  try {
+    run("npx drizzle-kit migrate");
+  } catch {
+    // Print the real database error, then fail the build.
+    try { execSync("node scripts/migrate-diagnose.mjs", { stdio: "inherit" }); } catch {}
+    process.exit(1);
+  }
 } else {
   console.log(`Skipping migrations (VERCEL_ENV=${process.env.VERCEL_ENV ?? "unset"}).`);
 }

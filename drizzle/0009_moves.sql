@@ -81,6 +81,8 @@ ALTER TABLE "event_person" DROP COLUMN "travel_note";--> statement-breakpoint
 -- ---------- cars per move ----------
 ALTER TABLE "event_car" ADD COLUMN "step_id" uuid;--> statement-breakpoint
 ALTER TABLE "event_car" ADD COLUMN "route_min" integer;--> statement-breakpoint
+-- The old one-car-per-leg rule must go before home pickups are copied onto the gathering / going-home moves.
+DROP INDEX "event_car_leg_car_idx";--> statement-breakpoint
 UPDATE "event_car" c SET "step_id" = (
   SELECT s."id" FROM "event_step" s
   WHERE s."event_id" = c."event_id"
@@ -132,7 +134,6 @@ ALTER TABLE "event_bundle" ALTER COLUMN "step_id" SET NOT NULL;--> statement-bre
 ALTER TABLE "event_bundle" ADD CONSTRAINT "event_bundle_step_id_event_step_id_fk" FOREIGN KEY ("step_id") REFERENCES "public"."event_step"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "event_bundle_step_bundle_idx" ON "event_bundle" USING btree ("step_id","bundle_id");--> statement-breakpoint
 
-DROP INDEX "event_car_leg_car_idx";--> statement-breakpoint
 ALTER TABLE "event_car" DROP COLUMN "leg";--> statement-breakpoint
 ALTER TABLE "event_car" DROP COLUMN "seg_a_min";--> statement-breakpoint
 ALTER TABLE "event_car" DROP COLUMN "seg_b_min";--> statement-breakpoint
