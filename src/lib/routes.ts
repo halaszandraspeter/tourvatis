@@ -125,6 +125,8 @@ async function callGoogle(r: RouteRequest, withTime: boolean): Promise<RouteResu
       "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.legs.duration,routes.optimizedIntermediateWaypointIndex",
     },
     body: JSON.stringify(body),
+    // A slow answer must not hold up saving a change.
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`Routes API ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const json = (await res.json()) as {

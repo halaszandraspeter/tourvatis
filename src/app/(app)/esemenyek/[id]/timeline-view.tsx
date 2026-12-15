@@ -91,20 +91,24 @@ export function TimelineView({
 
   // Walk the day once: where we are before each travel step, and where the date changes.
   const items: { step: ComputedStep; from: string; to: string | null; dayHeader: Date | null }[] = [];
-  let place = startPlace;
+  // A day that starts by everyone travelling from home starts at "Otthonok", not at the practice room.
+  const firstActive = steps.find((s) => s.skipReason === null);
+  const startStation = firstActive?.moveType === "gather" ? "Otthonok" : startPlace;
+  let place = startStation;
   let lastDay: Date | null = null;
   for (const s of steps) {
     const dayHeader = s.start && lastDay && !sameLocalDay(lastDay, s.start) ? s.start : null;
     if (s.start) lastDay = s.start;
     const from = place;
-    const to =
-      s.moveType === "band"
-        ? s.moveTo === "venue"
+    const to = s.moveType
+      ? s.moveTo === "homes"
+        ? "Otthonok"
+        : s.moveTo === "venue"
           ? venueName
           : s.moveTo === "practice_room"
             ? "Próbaterem"
             : (s.placeAddress ?? "Egyéb hely")
-        : null;
+      : null;
     if (to && s.skipReason === null) place = to;
     items.push({ step: s, from, to, dayHeader });
   }
@@ -112,7 +116,7 @@ export function TimelineView({
     <div className="relative">
       <span className={cn("absolute top-4 bottom-4 w-0.5 -translate-x-1/2 bg-border", SPINE_LEFT)} aria-hidden />
       <ol className="relative flex flex-col" data-testid="timeline">
-        <Station name={startPlace} />
+        <Station name={startStation} />
         {items.map(({ step: s, from, to, dayHeader }) => {
           const status = stepStatus(s, now);
           const w = after.get(s.id);
@@ -128,7 +132,7 @@ export function TimelineView({
               {nowBefore === s.id && <NowLine now={now} />}
               {to ? (
                 <>
-                  <DriveConnector step={s} from={from} to={to} status={status} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
+                  <DriveConnector step={s} from={from} to={to} status={status} weather={weather?.get(s.id)} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
                   {s.skipReason === null && <Station name={to} />}
                 </>
               ) : (

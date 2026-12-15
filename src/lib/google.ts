@@ -28,6 +28,7 @@ export type PlaceSuggestion = { placeId: string; text: string };
 /** Places API (New) autocomplete, biased to Hungary. */
 export async function autocomplete(input: string, sessionToken?: string): Promise<PlaceSuggestion[]> {
   const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+    signal: AbortSignal.timeout(8_000),
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key() },
     body: JSON.stringify({
@@ -54,6 +55,7 @@ export async function placeDetails(placeId: string, sessionToken?: string): Prom
   url.searchParams.set("languageCode", "hu");
   if (sessionToken) url.searchParams.set("sessionToken", sessionToken);
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(8_000),
     headers: { "X-Goog-Api-Key": key(), "X-Goog-FieldMask": "formattedAddress,location" },
   });
   if (!res.ok) await fail("Place details", res);

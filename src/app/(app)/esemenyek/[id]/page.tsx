@@ -263,7 +263,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         others={others}
         arrivalBufferMin={settings.arrivalBufferMin}
         meId={me.id}
-        startLabel={startLabel}
+        startLabel={boards.find((b) => b.moveType === "gather")?.toLabel ?? startLabel}
       />
 
       <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} hasGearMove={boards.some((b) => b.gear)} />

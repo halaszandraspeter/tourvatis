@@ -35,7 +35,7 @@ async function call<T>(path: string, pos: Pos, params: Record<string, string>): 
     languageCode: "hu",
     ...params,
   });
-  const res = await fetch(`${BASE}/${path}?${q}`, { cache: "no-store" });
+  const res = await fetch(`${BASE}/${path}?${q}`, { cache: "no-store", signal: AbortSignal.timeout(8_000) });
   const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
   if (!res.ok) throw new GoogleApiError(body.error?.message ?? `Weather API ${res.status}`);
   return body;

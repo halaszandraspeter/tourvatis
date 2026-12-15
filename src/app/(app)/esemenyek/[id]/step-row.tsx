@@ -123,7 +123,13 @@ function StepSettings({ step }: { step: ComputedStep }) {
   return (
     <details className="border-t">
       <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">Lépés beállításai</summary>
-      <StepEditForm step={step} />
+      {/* Keyed on the saved values: the form's inputs are uncontrolled, so without this they keep
+          showing what was there before a save (e.g. an old departure time) and a second save would
+          write it back. */}
+      <StepEditForm
+        key={[step.start?.getTime(), step.pinnedAt?.getTime(), step.label, step.durationMin, step.skipped, step.moveFrom, step.moveTo, step.cargo, step.placeAddress].join("|")}
+        step={step}
+      />
     </details>
   );
 }
@@ -226,15 +232,20 @@ export function DriveConnector({
   status,
   board,
   summary,
+  weather,
 }: {
   step: ComputedStep;
   from: string;
   to: string;
   status: StepStatus | null;
+  weather?: WeatherSlot;
   board?: ReactNode;
   summary?: string | null;
 }) {
   const skipped = step.skipReason !== null;
+  // Trips from or to the homes: everyone travels on their own schedule, the step is the meeting
+  // (or leaving) window at the shared end of the trip.
+  const personal = step.moveType === "gather" || step.moveType === "disperse";
   return (
     <li
       data-step={step.kind}
@@ -250,7 +261,7 @@ export function DriveConnector({
         ) : (
           <>
             <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
-            <span className="text-xs text-muted-foreground">indulás</span>
+            <span className="text-xs text-muted-foreground">{step.moveType === "gather" ? "gyülekező" : "indulás"}</span>
           </>
         )}
       </span>
@@ -284,20 +295,29 @@ export function DriveConnector({
             ) : (
               <>
                 <span className="text-base">
-                  <span className="font-medium">→ {to}</span>
-                  {step.end && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
+                  <span className="font-medium">{personal ? `${step.label} → ${to}` : `→ ${to}`}</span>
+                  {step.end && !personal && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
                   {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
-                  {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
-                  {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
-                  {step.pinnedAt && " · rögzített indulás"}
-                </span>
+                {personal ? (
+                  <span className="text-xs text-muted-foreground">
+                    {step.moveType === "gather"
+                      ? `mindenki otthonról indul, a saját idejében · ${formatDuration(step.effectiveMin)} gyülekező`
+                      : "mindenki hazaindul, a saját idejében"}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
+                    {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
+                    {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
+                    {step.pinnedAt && " · rögzített indulás"}
+                  </span>
+                )}
                 {summary && <span className="text-xs text-muted-foreground" data-testid="move-summary">{summary}</span>}
               </>
             )}
           </span>
+          {weather && !skipped && <WeatherChip slot={weather} size="lg" />}
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <div className="mb-1 overflow-hidden rounded-xl border bg-muted/30">
