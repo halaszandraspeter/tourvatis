@@ -22,11 +22,14 @@ export default async function SettingsPage() {
             googleEnabled={hasGoogleKey()}
           />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Gyülekezés hossza (perc)" htmlFor="gatherMin" hint="Ennyi idő a próbateremben a bepakolás előtt, minden eseményen.">
+            <Input id="gatherMin" name="gatherMin" type="number" min={0} max={120} defaultValue={s.gatherMin} />
+          </Field>
           <Field label="Érkezési ráhagyás (perc)" htmlFor="arrivalBufferMin" hint="Ennyivel a gyülekező előtt érj oda.">
             <Input id="arrivalBufferMin" name="arrivalBufferMin" type="number" min={0} max={120} defaultValue={s.arrivalBufferMin} />
           </Field>
-          <Field label="Menetidő-ráhagyás (perc)" htmlFor="driveBufferMin" hint="Alapérték a sablonokban számolt utakhoz.">
+          <Field label="Menetidő-ráhagyás (perc)" htmlFor="driveBufferMin" hint="Minden utazás menetidejéhez hozzáadjuk.">
             <Input id="driveBufferMin" name="driveBufferMin" type="number" min={0} max={120} defaultValue={s.driveBufferMin} />
           </Field>
         </div>

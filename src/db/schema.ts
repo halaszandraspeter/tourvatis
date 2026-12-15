@@ -137,6 +137,8 @@ export const settings = pgTable("settings", {
   arrivalBufferMin: integer("arrival_buffer_min").notNull().default(10),
   /** Default buffer added to computed drive times. */
   driveBufferMin: integer("drive_buffer_min").notNull().default(15),
+  /** Length of the gathering at the practice room (minutes) on every event. */
+  gatherMin: integer("gather_min").notNull().default(10),
   ...timestamps,
 });
 

@@ -23,6 +23,8 @@ function StepEditForm({ step }: { step: ComputedStep }) {
   const isShow = step.kind === "show";
   const band = step.moveType === "band";
   const move = step.kind === "move";
+  // Getting there / going home: always people-only and timed from the settings, so only the time and "skip" are editable.
+  const homes = move && !band;
   const usesCustom = move && (step.moveFrom === "custom" || step.moveTo === "custom");
   return (
     <div className="flex flex-col gap-3 px-3 py-3">
@@ -34,19 +36,22 @@ function StepEditForm({ step }: { step: ComputedStep }) {
           <Field label={move ? "Indulás" : "Kezdés"} htmlFor={`time-${step.id}`} hint={isShow ? "Az esemény adatainál módosítható." : "Átírva rögzül."}>
             <Time24 id={`time-${step.id}`} name="time" defaultValue={shown} disabled={isShow || skipped} />
           </Field>
-          <Field label={band ? "Becsült menetidő (ha nincs számolt)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
-            <Input id={`dur-${step.id}`} name="durationMin" type="number" min={0} defaultValue={step.durationMin} />
-          </Field>
-          {band && (
-            <Field label="Ráhagyás (perc)" htmlFor={`buf-${step.id}`}>
-              <Input id={`buf-${step.id}`} name="bufferMin" type="number" min={0} defaultValue={step.bufferMin} />
+          {homes ? (
+            <input type="hidden" name="durationMin" value={step.durationMin} />
+          ) : (
+            <Field label={band ? "Becsült menetidő (ha nincs számolt)" : "Időtartam (perc)"} htmlFor={`dur-${step.id}`}>
+              <Input id={`dur-${step.id}`} name="durationMin" type="number" min={0} defaultValue={step.durationMin} />
             </Field>
           )}
         </div>
-        <Field label="Név" htmlFor={`label-${step.id}`}>
-          <Input id={`label-${step.id}`} name="label" defaultValue={step.label} />
-        </Field>
-        {move && (
+        {homes ? (
+          <input type="hidden" name="label" value={step.label} />
+        ) : (
+          <Field label="Név" htmlFor={`label-${step.id}`}>
+            <Input id={`label-${step.id}`} name="label" defaultValue={step.label} />
+          </Field>
+        )}
+        {move && !homes && (
           <div className="grid grid-cols-3 gap-3">
             <Field label="Honnan" htmlFor={`from-${step.id}`}>
               <NativeSelect id={`from-${step.id}`} name="moveFrom" defaultValue={step.moveFrom ?? "practice_room"}>
@@ -286,7 +291,7 @@ export function DriveConnector({
                 <span className="text-xs text-muted-foreground">
                   <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
                   {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
-                  {step.bufferMin > 0 && ` + ${step.bufferMin} p ráhagyás`}
+                  {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
                   {step.pinnedAt && " · rögzített indulás"}
                 </span>
                 {summary && <span className="text-xs text-muted-foreground" data-testid="move-summary">{summary}</span>}

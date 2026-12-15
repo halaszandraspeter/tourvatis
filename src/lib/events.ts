@@ -110,7 +110,7 @@ export async function loadEvent(id: string) {
       loadCarColors(),
       db.select().from(schema.personMove).where(eq(schema.personMove.eventId, id)),
     ]);
-  const timeline = computeTimeline(row.event, steps);
+  const timeline = computeTimeline(row.event, steps, settings);
   const [start, previous, next] = await Promise.all([
     startPoint(row.event, settings),
     row.event.previousEventId

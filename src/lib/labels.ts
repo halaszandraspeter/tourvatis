@@ -76,12 +76,12 @@ export type TemplateStepDef = {
  * packing around them. Travel times of the band's trips are estimates until computed from the map.
  */
 export const DEFAULT_TEMPLATE_STEPS: TemplateStepDef[] = [
-  { kind: "move", label: "Gyülekezés", durationMin: 15, bufferMin: 0, moveFrom: "homes", moveTo: "practice_room", cargo: "people" },
+  { kind: "move", label: "Gyülekezés", durationMin: 10, bufferMin: 0, moveFrom: "homes", moveTo: "practice_room", cargo: "people" },
   { kind: "pack", label: "Pakolás", durationMin: 30, bufferMin: 0 },
   { kind: "move", label: "Utazás a helyszínre", durationMin: 60, bufferMin: 15, moveFrom: "practice_room", moveTo: "venue", cargo: "both" },
   { kind: "pack", label: "Pakolás", durationMin: 45, bufferMin: 0 },
   { kind: "soundcheck", label: "Hangpróba", durationMin: 45, bufferMin: 0 },
-  { kind: "custom", label: "Szabadidő, vacsora", durationMin: 60, bufferMin: 0 },
+  { kind: "custom", label: "Szabadidő", durationMin: 60, bufferMin: 0 },
   { kind: "show", label: "Koncert", durationMin: 60, bufferMin: 0 },
   { kind: "pack", label: "Pakolás", durationMin: 45, bufferMin: 0 },
   { kind: "move", label: "Utazás vissza", durationMin: 60, bufferMin: 15, moveFrom: "venue", moveTo: "practice_room", cargo: "both" },

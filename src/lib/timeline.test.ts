@@ -154,3 +154,23 @@ describe("normalizeTime", () => {
     ]);
   });
 });
+
+describe("global settings", () => {
+  it("use the settings' travel buffer and gathering length instead of the step's own", () => {
+    const steps = standard().map((s) => (s.kind === "move" ? { ...s, bufferMin: 0 } : s));
+    const t = computeTimeline(event(), steps, { driveBufferMin: 10, gatherMin: 10 });
+    const oda = t.steps.find((s) => s.label === "Oda")!;
+    expect(oda.effectiveMin).toBe(70);
+    expect(oda.bufferUsed).toBe(10);
+    const gather = t.steps.find((s) => s.label === "Gyülekezés")!;
+    expect(gather.effectiveMin).toBe(10);
+    // Unloading at the venue 17:45 ← 70-minute trip ← 30-minute loading ← 10-minute gathering.
+    expect(formatTime(gather.start!)).toBe("15:55");
+  });
+
+  it("fall back to the step's own values without settings", () => {
+    const t = computeTimeline(event(), standard());
+    expect(t.steps.find((s) => s.label === "Oda")!.bufferUsed).toBe(15);
+    expect(t.steps.find((s) => s.label === "Gyülekezés")!.effectiveMin).toBe(15);
+  });
+});

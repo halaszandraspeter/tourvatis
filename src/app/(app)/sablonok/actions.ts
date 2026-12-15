@@ -14,7 +14,7 @@ const Step = z.object({
   kind: z.enum(stepKinds),
   label: z.string().trim().min(1, "Minden lépésnek legyen neve"),
   durationMin: z.coerce.number().int().min(0).max(24 * 60),
-  bufferMin: z.coerce.number().int().min(0).max(240),
+  bufferMin: z.coerce.number().int().min(0).max(240).catch(0),
   moveFrom: z.enum(movePlaces).nullable().catch(null),
   moveTo: z.enum(movePlaces).nullable().catch(null),
   cargo: z.enum(moveCargos).nullable().catch(null),

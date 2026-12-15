@@ -246,7 +246,6 @@ const UpdateStep = z.object({
   id: z.uuid(),
   label: z.string().trim().min(1, "Név kötelező"),
   durationMin: z.coerce.number().int().min(0).max(24 * 60),
-  bufferMin: z.coerce.number().int().min(0).max(240).catch(0),
   /** HH:MM as shown, and the computed start it was shown for (ISO). */
   time: z.string().catch(""),
   shownTime: z.string().catch(""),
@@ -290,7 +289,7 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   if ("moveFrom" in move && move.moveFrom === move.moveTo) return { error: "Az utazás két vége legyen különböző" };
   await db
     .update(schema.eventStep)
-    .set({ label: v.label, durationMin: v.durationMin, bufferMin: v.bufferMin, skipped: v.skipped, pinnedAt, ...move })
+    .set({ label: v.label, durationMin: v.durationMin, skipped: v.skipped, pinnedAt, ...move })
     .where(eq(schema.eventStep.id, v.id));
 
   const parts: string[] = [];

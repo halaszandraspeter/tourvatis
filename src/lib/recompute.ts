@@ -113,7 +113,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
   }
   const route = (r: RouteRequest) => safe(() => computeRoute(r, opts));
 
-  let timeline = computeTimeline(event, steps).steps;
+  let timeline = computeTimeline(event, steps, settings).steps;
   const firstBandId = activeSteps(timeline).find((s) => s.moveType === "band")?.id;
   /** Where a place of a move is. The day's first trip starts from the start point. */
   const placePos = (s: ComputedStep, place: MovePlace | null | undefined, which: "from" | "to"): LatLng | null => {
@@ -194,7 +194,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
       .map((s) => db.update(schema.eventStep).set({ computedMin: computed.get(s.id) ?? null }).where(eq(schema.eventStep.id, s.id))),
   );
   for (const s of steps) if (s.kind === "move") s.computedMin = computed.get(s.id) ?? null;
-  timeline = computeTimeline(event, steps).steps;
+  timeline = computeTimeline(event, steps, settings).steps;
 
   // 2) Getting there and going home.
   const personMoves: { stepId: string; personId: string; travelMin: number | null; travelNote: string | null }[] = [];

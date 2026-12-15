@@ -1,4 +1,5 @@
 import "server-only";
+import { getSettings } from "./settings";
 import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { eventMoves, loadTime, locFromRow, locToRow, locationAt, sameLoc, type Loc } from "./gear";
@@ -49,14 +50,15 @@ export async function regenerateEventMoves(event: { id: string; preloadStart: Da
 
 /** Where every bundle will be when this event's packing starts (ignoring the event's own moves). */
 export async function projectedLocations(eventId: string): Promise<{ at: Date | null; locs: Map<string, Loc> }> {
-  const [[ev], steps, moves, homes] = await Promise.all([
+  const [[ev], steps, moves, homes, settings] = await Promise.all([
     db.select().from(schema.event).where(eq(schema.event.id, eventId)),
     db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
     allMoves(),
     bundleHomes(),
+    getSettings(),
   ]);
   if (!ev) return { at: null, locs: new Map() };
-  const timeline = computeTimeline(ev, steps);
+  const timeline = computeTimeline(ev, steps, settings);
   const at = loadTime(timeline.steps, ev.preloadStart) ?? ev.showStart;
   const locs = new Map<string, Loc>();
   for (const [bundleId, home] of homes) {
@@ -72,12 +74,13 @@ export async function projectedLocations(eventId: string): Promise<{ at: Date | 
 export async function autoAssignForCar(eventId: string, eventCarId: string) {
   const [ec] = await db.select().from(schema.eventCar).where(eq(schema.eventCar.id, eventCarId));
   if (!ec?.carId) return [];
-  const [steps, [ev]] = await Promise.all([
+  const [steps, [ev], settings] = await Promise.all([
     db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
     db.select().from(schema.event).where(eq(schema.event.id, eventId)),
+    getSettings(),
   ]);
   if (!ev) return [];
-  const first = computeTimeline(ev, steps).steps.find((s) => s.skipReason === null && carriesGear(s));
+  const first = computeTimeline(ev, steps, settings).steps.find((s) => s.skipReason === null && carriesGear(s));
   if (!first || first.id !== ec.stepId) return [];
   const seats = await db.select({ personId: schema.eventSeat.personId }).from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, eventCarId));
   const riders = new Set([ec.driverId, ...seats.map((s) => s.personId)].filter(Boolean) as string[]);

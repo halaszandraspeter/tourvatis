@@ -11,6 +11,7 @@ const SettingsForm = z.object({
   ...addressShape,
   arrivalBufferMin: z.coerce.number().int().min(0).max(120),
   driveBufferMin: z.coerce.number().int().min(0).max(120),
+  gatherMin: z.coerce.number().int().min(0).max(120),
 });
 
 export async function saveSettings(_prev: ActionResult, fd: FormData): Promise<ActionResult> {

@@ -52,10 +52,20 @@ export type ComputedStep = StepInput & {
   driveComputed: boolean;
   /** Band moves: the travel minutes used before buffer/rounding. Others: the duration. */
   baseMin: number;
+  /** Band moves: the buffer added on top of the travel time. */
+  bufferUsed: number;
   skipReason: SkipReason | null;
   moveType: MoveType | null;
   /** Pack steps: loading into the cars ("in") or unloading ("out"). */
   packRole: PackRole;
+};
+
+/** Global settings that apply to every event (Beállítások). */
+export type TimelineOptions = {
+  /** Buffer added to every band move's travel time. Falls back to the step's own buffer. */
+  driveBufferMin?: number;
+  /** Length of the gathering at the practice room. Falls back to the step's own duration. */
+  gatherMin?: number;
 };
 
 export type TimelineWarning =
@@ -117,11 +127,12 @@ function skipReasons(steps: StepInput[], event: EventInput): (SkipReason | null)
   return out;
 }
 
-function effectiveDuration(step: StepInput): { min: number; base: number; computed: boolean } {
-  const own = Math.max(0, step.durationMin);
-  if (!isBandMove(step)) return { min: own, base: own, computed: false };
+function effectiveDuration(step: StepInput, opts: TimelineOptions): { min: number; base: number; buffer: number; computed: boolean } {
+  const own = Math.max(0, moveType(step) === "gather" ? (opts.gatherMin ?? step.durationMin) : step.durationMin);
+  if (!isBandMove(step)) return { min: own, base: own, buffer: 0, computed: false };
   const base = Math.max(0, step.computedMin ?? own);
-  return { min: ceilTo5(base + Math.max(0, step.bufferMin)), base, computed: step.computedMin != null };
+  const buffer = Math.max(0, opts.driveBufferMin ?? step.bufferMin);
+  return { min: ceilTo5(base + buffer), base, buffer, computed: step.computedMin != null };
 }
 
 /**
@@ -129,16 +140,17 @@ function effectiveDuration(step: StepInput): { min: number; base: number; comput
  * steps after chain forwards. A pinned step keeps its time and restarts the chain from itself.
  * Skipped steps take no time and get no start.
  */
-export function computeTimeline(event: EventInput, steps: StepInput[]): Timeline {
+export function computeTimeline(event: EventInput, steps: StepInput[], opts: TimelineOptions = {}): Timeline {
   const reasons = skipReasons(steps, event);
   const out: ComputedStep[] = steps.map((s, i) => {
-    const eff = effectiveDuration(s);
+    const eff = effectiveDuration(s, opts);
     return {
       ...s,
       start: null,
       end: null,
       effectiveMin: eff.min,
       baseMin: eff.base,
+      bufferUsed: eff.buffer,
       driveComputed: eff.computed,
       skipReason: reasons[i],
       moveType: moveType(s),
