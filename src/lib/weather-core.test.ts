@@ -47,14 +47,14 @@ describe("weather", () => {
 describe("weatherMoments", () => {
   const t = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 20, h, m));
   const steps = [
-    { id: "meet", kind: "meet", start: t(14), end: t(14, 15), skipReason: null },
-    { id: "load", kind: "load", start: t(14, 15), end: t(14, 45), skipReason: null },
-    { id: "out", kind: "drive_out", start: t(14, 45), end: t(16), skipReason: null },
+    { id: "meet", kind: "move", moveFrom: "homes", moveTo: "practice_room", start: t(14), end: t(14, 15), skipReason: null },
+    { id: "load", kind: "pack", start: t(14, 15), end: t(14, 45), skipReason: null },
+    { id: "out", kind: "move", moveFrom: "practice_room", moveTo: "venue", start: t(14, 45), end: t(16), skipReason: null },
     { id: "sc", kind: "soundcheck", start: t(16), end: t(17), skipReason: null },
     { id: "skip", kind: "custom", start: t(17), end: t(17), skipReason: "x" },
     { id: "show", kind: "show", start: t(19), end: t(20), skipReason: null },
-    { id: "back", kind: "drive_back", start: t(21), end: t(22, 15), skipReason: null },
-    { id: "unload", kind: "unload", start: t(22, 15), end: t(22, 45), skipReason: null },
+    { id: "back", kind: "move", moveFrom: "venue", moveTo: "practice_room", start: t(21), end: t(22, 15), skipReason: null },
+    { id: "unload", kind: "pack", start: t(22, 15), end: t(22, 45), skipReason: null },
   ];
   it("places steps at the start, the venue and back home; travel and skipped steps get none", () => {
     expect(weatherMoments(steps).map((m) => `${m.stepId}@${m.place}`)).toEqual([

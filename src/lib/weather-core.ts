@@ -106,19 +106,28 @@ export function weatherFlags(s: WeatherSlot): string[] {
 export type WeatherPlace = "start" | "venue" | "home";
 export type WeatherMoment = { stepId: string; place: WeatherPlace; at: Date };
 
-type MomentStep = { id: string; kind: string; start: Date | null; end: Date | null; skipReason: unknown };
+type MomentStep = {
+  id: string;
+  kind: string;
+  moveFrom?: string | null;
+  moveTo?: string | null;
+  start: Date | null;
+  end: Date | null;
+  skipReason: unknown;
+};
 
 /**
- * One moment per step: its start at the place it happens. Travel steps only move the place;
- * skipped steps and steps without a time get none.
+ * One moment per step: its start at the place it happens. The band's trips only move the place
+ * (getting there / going home happen at the meeting place); skipped and untimed steps get none.
  */
 export function weatherMoments(steps: MomentStep[]): WeatherMoment[] {
   const out: WeatherMoment[] = [];
   let place: WeatherPlace = "start";
   for (const s of steps) {
     if (s.skipReason !== null || !s.start) continue;
-    if (s.kind === "drive_out" || s.kind === "drive_back") {
-      place = s.kind === "drive_out" ? "venue" : "home";
+    if (s.kind === "move" && s.moveFrom !== "homes" && s.moveTo !== "homes") {
+      if (s.moveTo === "venue") place = "venue";
+      else if (s.moveTo === "practice_room") place = "home";
       continue;
     }
     out.push({ stepId: s.id, place, at: s.start });

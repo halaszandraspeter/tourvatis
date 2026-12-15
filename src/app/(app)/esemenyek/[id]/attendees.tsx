@@ -1,6 +1,6 @@
 import { Bike, Car, Footprints, TramFront, UserPlus } from "lucide-react";
 import { Avatar } from "@/components/avatar";
-import { ACCENTS, type AccentKey } from "@/lib/colors";
+import { ACCENTS } from "@/lib/colors";
 import { Users } from "lucide-react";
 import { SectionTitle } from "@/components/section-title";
 import type { Person } from "@/db/schema";
@@ -34,61 +34,47 @@ export function AttendeeList({
   const google = hasGoogleKey();
   return (
     <section className="mt-6">
-      <SectionTitle icon={Users} color="indigo" className="mb-1">Ki mikor induljon</SectionTitle>
+      <SectionTitle icon={Users} color="indigo" className="mb-1">Ki mikor indul, ki mikor ér haza</SectionTitle>
       <p className="mb-2 text-xs text-muted-foreground">
-        Saját úton: indulás = érkezés − menetidő − {arrivalBufferMin} perc ráhagyás. Sofőrök és felvett utasok ideje az autóból jön.
+        Az autók beosztása a Gyülekezés és a Hazaindulás lépésnél van. Saját úton: indulás = gyülekező − menetidő − {arrivalBufferMin} perc ráhagyás.
       </p>
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];
-          const place = a.target?.place === "venue" ? "helyszín" : startLabel;
+          const there = a.ep.goesDirect ? "helyszín" : startLabel;
           return (
-            <li key={a.ep.id}>
+            <li key={a.ep.id} data-person={a.person.name}>
               <details className={cn("rounded-xl border open:bg-muted/30", a.person.id === meId && "border-primary")}>
                 <summary className={cn("flex cursor-pointer list-none items-center gap-3 px-3 py-2.5", !a.ep.attending && "text-muted-foreground")}>
-                  <span className="w-12 shrink-0 font-mono tabular-nums">
-                    {a.ep.attending ? (a.leaveAt ? formatTime(a.leaveAt) : "?") : "–"}
+                  <span className="flex w-12 shrink-0 flex-col font-mono leading-tight tabular-nums">
+                    <span data-testid="leave">{a.ep.attending ? (a.leaveAt ? formatTime(a.leaveAt) : "?") : "–"}</span>
+                    {a.ep.attending && a.homeAt && <span className="text-xs text-muted-foreground" data-testid="home">{formatTime(a.homeAt)}</span>}
                   </span>
                   <Avatar name={a.person.name} seed={a.person.id} pictureId={a.person.pictureId} size="sm" className={cn(!a.ep.attending && "opacity-50 grayscale")} />
                   <span className={cn("min-w-0 flex-1", !a.ep.attending && "line-through")}>
                     {a.person.name}
                     {a.person.role === "crew" && <span className="ml-1 text-xs text-muted-foreground">({roleLabel.crew})</span>}
                   </span>
-                  {a.ep.attending && (
-                    <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
-                      {a.plan.kind === "driver" ? (
-                        <><Car className="size-4" /> vezet · <Plate car={a.car} /></>
-                      ) : a.plan.kind === "pickup" ? (
-                        <><Car className="size-4" /> felveszik · <Plate car={a.car} /></>
-                      ) : (
-                        <><Icon className="size-4" /> {a.ep.travelMin != null ? `${a.ep.travelMin} p → ${place}` : place}</>
-                      )}
+                  {a.ep.attending ? (
+                    <span className="flex shrink-0 flex-col items-end gap-0.5 text-sm text-muted-foreground">
+                      <How plan={a.gather} car={a.gatherCar} icon={Icon} place={there} dir="there" />
+                      <How plan={a.disperse} car={a.disperseCar} icon={Icon} place="haza" dir="home" />
                     </span>
+                  ) : (
+                    <span className="text-sm">nem jön</span>
                   )}
-                  {!a.ep.attending && <span className="text-sm">nem jön</span>}
                 </summary>
-                {a.ep.attending && a.plan.kind === "driver" && (
-                  <p className="px-3 pb-2 text-sm text-muted-foreground">
-                    Vezeti: {a.car?.plate}. Indulás {a.leaveAt ? formatTime(a.leaveAt) : "?"} ({a.origin ?? "?"}), a felvételekkel együtt
-                    {a.ep.goesDirect ? " egyenesen a helyszínre." : startLabel === "próbaterem" ? " a próbaterembe." : ` ide: ${startLabel}.`}
-                  </p>
-                )}
-                {a.ep.attending && a.plan.kind === "pickup" && (
-                  <p className="px-3 pb-2 text-sm text-muted-foreground">
-                    {a.leaveAt
-                      ? `Legyen kész ${formatTime(a.leaveAt)}-kor`
-                      : (a.ep.originLat ?? a.person.lat) == null
-                        ? "Felvételi idő nem számolható: a címnek nincs koordinátája (válaszd ki a javaslatok közül)"
-                        : "Felvételi idő még nincs számolva"} ({a.origin ?? "?"}): {a.car?.driverName ?? "?"} veszi fel ({a.car?.plate}).
-                  </p>
-                )}
-                {a.ep.attending && (a.plan.kind === "self" || a.plan.kind === "passenger") && (
-                  <p className="px-3 pb-2 text-sm text-muted-foreground">
-                    {a.plan.kind === "passenger" && `Utas: ${a.car?.plate} (${startLabel === "próbaterem" ? "a próbateremtől" : startLabel}). `}
-                    {a.leaveAt
-                      ? `Indulás ${formatTime(a.leaveAt)} · ${a.origin ?? "?"} → ${place}, érkezés ${formatTime(new Date(a.target!.at.getTime() - arrivalBufferMin * 60_000))} (${a.target!.stepLabel}: ${formatTime(a.target!.at)})`
-                      : (a.ep.travelNote ?? "Még nincs számolt menetidő.")}
-                  </p>
+                {a.ep.attending && (
+                  <div className="flex flex-col gap-1 px-3 pb-2 text-sm text-muted-foreground">
+                    <p>
+                      <span className="font-medium text-foreground">Oda: </span>
+                      {describe(a.gather, a.gatherCar, "there", a.leaveAt, a.origin, there, a.gatherNote)}
+                    </p>
+                    <p>
+                      <span className="font-medium text-foreground">Haza: </span>
+                      {describe(a.disperse, a.disperseCar, "home", a.homeAt, a.origin, "haza", a.disperseNote)}
+                    </p>
+                  </div>
                 )}
                 <div className="border-t px-3 py-3">
                   <ActionForm action={updateAttendee}>
@@ -146,8 +132,42 @@ export function AttendeeList({
   );
 }
 
-function Plate({ car }: { car: { plate: string; color: AccentKey } | null }) {
+type CarRef = Attendee["gatherCar"];
+type Plan = Attendee["gather"];
+
+function Plate({ car }: { car: CarRef }) {
   if (!car) return <>?</>;
   const a = ACCENTS[car.color];
-  return <span className={cn("rounded px-1 font-mono text-xs", a.soft, a.text)}>{car.plate}</span>;
+  return <span className={cn("rounded px-1 text-xs", car.plate && "font-mono", a.soft, a.text)}>{car.name}</span>;
+}
+
+/** One short line: how someone gets there / home. */
+function How({ plan, car, icon: Icon, place, dir }: { plan: Plan; car: CarRef; icon: typeof Car; place: string; dir: "there" | "home" }) {
+  if (!plan || plan.kind === "away") return null;
+  const arrow = dir === "there" ? "→" : "⌂";
+  if (plan.kind === "driver") return <span className="flex items-center gap-1">{arrow} <Car className="size-3.5" /> vezet · <Plate car={car} /></span>;
+  if (plan.kind === "rider")
+    return <span className="flex items-center gap-1">{arrow} <Car className="size-3.5" /> {car?.driverName ?? "?"} {dir === "there" ? "hozza" : "viszi"}</span>;
+  return (
+    <span className="flex items-center gap-1">
+      {arrow} <Icon className="size-3.5" /> {plan.travelMin != null ? `${plan.travelMin} p` : "?"}{dir === "there" ? ` → ${place}` : ""}
+    </span>
+  );
+}
+
+function describe(plan: Plan, car: CarRef, dir: "there" | "home", at: Date | null, origin: string | null, place: string, note: string | null) {
+  const t = at ? formatTime(at) : "?";
+  if (!plan) return "nincs ilyen lépés a menetrendben.";
+  if (plan.kind === "away") return "–";
+  if (plan.kind === "driver")
+    return dir === "there" ? `vezeti: ${car?.name}, indulás ${t} (${origin ?? "?"}).` : `vezeti: ${car?.name}, otthon kb. ${t}.`;
+  if (plan.kind === "rider") {
+    if (dir === "there")
+      return plan.stop === "home"
+        ? `${car?.driverName ?? "?"} veszi fel otthonról (${car?.name}), legyen kész ${t}-kor.`
+        : `${car?.driverName ?? "?"} autójával (${car?.name}), indulás ${t}.`;
+    return plan.stop === "home" ? `${car?.driverName ?? "?"} viszi haza (${car?.name}), otthon kb. ${t}.` : `${car?.driverName ?? "?"} autójával (${car?.name}).`;
+  }
+  if (note) return note;
+  return dir === "there" ? `saját úton, indulás ${t} · ${origin ?? "?"} → ${place}.` : `saját úton, otthon kb. ${t}.`;
 }

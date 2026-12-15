@@ -1,7 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { AlertTriangle, Coffee, MapPin } from "lucide-react";
 import { stepStatus } from "@/lib/step-visual";
-import { isDrive, type ComputedStep, type TimelineWarning } from "@/lib/timeline";
+import type { ComputedStep, TimelineWarning } from "@/lib/timeline";
 import type { WeatherSlot } from "@/lib/weather-core";
 import { formatDayLong, formatDuration, formatTime, sameLocalDay } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -67,6 +67,7 @@ export function TimelineView({
   venueName,
   now,
   weather,
+  moves,
 }: {
   steps: ComputedStep[];
   warnings: TimelineWarning[];
@@ -76,6 +77,8 @@ export function TimelineView({
   now: Date;
   /** forecast per step id */
   weather?: Map<string, WeatherSlot> | null;
+  /** move step id → its car board and a one-line summary */
+  moves?: Map<string, { board: ReactNode; summary: string | null }>;
 }) {
   const after = new Map(warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, w] as const])));
   const timed = steps.filter((s) => s.start && s.skipReason === null);
@@ -94,7 +97,14 @@ export function TimelineView({
     const dayHeader = s.start && lastDay && !sameLocalDay(lastDay, s.start) ? s.start : null;
     if (s.start) lastDay = s.start;
     const from = place;
-    const to = isDrive(s.kind) ? (s.kind === "drive_out" ? venueName : "Próbaterem") : null;
+    const to =
+      s.moveType === "band"
+        ? s.moveTo === "venue"
+          ? venueName
+          : s.moveTo === "practice_room"
+            ? "Próbaterem"
+            : (s.placeAddress ?? "Egyéb hely")
+        : null;
     if (to && s.skipReason === null) place = to;
     items.push({ step: s, from, to, dayHeader });
   }
@@ -118,11 +128,11 @@ export function TimelineView({
               {nowBefore === s.id && <NowLine now={now} />}
               {to ? (
                 <>
-                  <DriveConnector step={s} from={from} to={to} status={status} />
+                  <DriveConnector step={s} from={from} to={to} status={status} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
                   {s.skipReason === null && <Station name={to} />}
                 </>
               ) : (
-                <StepCard step={s} status={status} weather={weather?.get(s.id)} />
+                <StepCard step={s} status={status} weather={weather?.get(s.id)} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
               )}
               {w?.type === "gap" && (
                 <Between tone="muted" icon={Coffee} testId="gap">

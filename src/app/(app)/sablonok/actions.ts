@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
 import { optText, parseForm, reqText } from "@/lib/form-data";
-import { stepKinds } from "@/lib/labels";
+import { moveCargos, movePlaces, stepKinds } from "@/lib/labels";
 import { logChange, requireAuth } from "@/lib/session";
 
 const Step = z.object({
@@ -15,6 +15,9 @@ const Step = z.object({
   label: z.string().trim().min(1, "Minden lépésnek legyen neve"),
   durationMin: z.coerce.number().int().min(0).max(24 * 60),
   bufferMin: z.coerce.number().int().min(0).max(240),
+  moveFrom: z.enum(movePlaces).nullable().catch(null),
+  moveTo: z.enum(movePlaces).nullable().catch(null),
+  cargo: z.enum(moveCargos).nullable().catch(null),
 });
 
 const TemplateForm = z.object({
@@ -36,7 +39,8 @@ const TemplateForm = z.object({
       z
         .array(Step)
         .min(1, "Legalább egy lépés kell")
-        .refine((a) => a.filter((s) => s.kind === "show").length === 1, "Pontosan egy „Koncert” lépés kell (ehhez igazodik minden)"),
+        .refine((a) => a.filter((s) => s.kind === "show").length === 1, "Pontosan egy „Koncert” lépés kell (ehhez igazodik minden)")
+        .refine((a) => a.every((s) => s.kind !== "move" || (s.moveFrom && s.moveTo && s.moveFrom !== s.moveTo)), "Minden utazásnak legyen két különböző vége"),
     ),
 });
 

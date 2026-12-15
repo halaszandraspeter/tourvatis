@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { bandMoveMinutes, homeTime, leaveTime, movePlans, type PlanVehicle } from "./moves";
+import { computeTimeline, type StepInput, type StepKind } from "./timeline";
+import { formatTime, parseLocalDateTime } from "./time";
+
+const at = (s: string) => parseLocalDateTime(s)!;
+const step = (id: string, kind: StepKind, durationMin: number, extra: Partial<StepInput> = {}): StepInput => ({
+  id, kind, label: id, durationMin, bufferMin: 0, pinnedAt: null, skipped: false, ...extra,
+});
+// gather 16:45 · load 17:00 · out 17:30–18:30 · soundcheck 18:30 · show 20:00 · back 21:00–22:00 · home 22:00
+const steps = computeTimeline({ showStart: at("2026-12-20T20:00"), endMode: "return", preloadStart: null, preloadDurationMin: null }, [
+  step("gather", "move", 15, { moveFrom: "homes", moveTo: "practice_room", cargo: "people" }),
+  step("load", "pack", 30),
+  step("out", "move", 60, { moveFrom: "practice_room", moveTo: "venue", cargo: "both" }),
+  step("soundcheck", "soundcheck", 90),
+  step("show", "show", 60),
+  step("back", "move", 60, { moveFrom: "venue", moveTo: "practice_room", cargo: "both" }),
+  step("home", "move", 0, { moveFrom: "practice_room", moveTo: "homes", cargo: "people" }),
+]).steps;
+const s = (id: string) => steps.find((x) => x.id === id)!;
+const t = (d: Date | null) => (d ? formatTime(d) : "-");
+
+const people = [
+  { personId: "drew", goesDirect: false, travelMin: null },
+  { personId: "kata", goesDirect: false, travelMin: null },
+  { personId: "bence", goesDirect: false, travelMin: 25 },
+  { personId: "zoli", goesDirect: true, travelMin: 70 },
+];
+const vehicles: PlanVehicle[] = [
+  { id: "g1", stepId: "gather", carId: "car1", driverId: "drew", routeMin: 30, seats: [{ personId: "kata", stop: "home", offsetMin: 12 }] },
+  { id: "h1", stepId: "home", carId: "car1", driverId: "drew", routeMin: 35, seats: [{ personId: "kata", stop: "home", offsetMin: 20 }] },
+  { id: "o1", stepId: "out", carId: "car1", driverId: "drew", routeMin: 60, seats: [{ personId: "kata", stop: "none", offsetMin: null }] },
+];
+
+describe("movePlans", () => {
+  it("getting there: drivers and self-travellers arrive by the gathering minus the buffer, pickups on the way", () => {
+    const p = movePlans(s("gather"), steps, vehicles, people, 10);
+    expect(t(leaveTime(p.get("drew")))).toBe("16:05"); // 16:45 − 10 − 30
+    expect(t(leaveTime(p.get("kata")))).toBe("16:17"); // picked up 12 min after Drew leaves
+    expect(t(leaveTime(p.get("bence")))).toBe("16:10"); // 25 min on their own
+    expect(t(leaveTime(p.get("zoli")))).toBe("17:10"); // straight to the venue for soundcheck 18:30 − 10 − 70
+  });
+
+  it("going home: everyone leaves at the move's start, drop-offs on the way, direct people from the venue", () => {
+    const p = movePlans(s("home"), steps, vehicles, people, 10);
+    expect(t(homeTime(p.get("kata")))).toBe("22:20");
+    expect(t(homeTime(p.get("drew")))).toBe("22:35");
+    expect(t(homeTime(p.get("bence")))).toBe("22:25");
+    expect(t(homeTime(p.get("zoli")))).toBe("22:10"); // leaves the venue with the band at 21:00, 70 min
+  });
+
+  it("band moves: direct people are away, nobody else is left without a car silently", () => {
+    const p = movePlans(s("out"), steps, vehicles, people, 10);
+    expect(p.get("zoli")?.kind).toBe("away");
+    expect(p.get("kata")).toMatchObject({ kind: "rider", stop: "none" });
+    expect(p.get("bence")?.kind).toBe("self");
+  });
+});
+
+describe("bandMoveMinutes", () => {
+  it("is the longest route through en-route stops, never shorter than the plain route", () => {
+    const v = (routeMin: number, enroute: boolean): PlanVehicle => ({
+      id: String(routeMin), stepId: "out", carId: null, driverId: null, routeMin,
+      seats: enroute ? [{ personId: "x", stop: "enroute", offsetMin: 5 }] : [],
+    });
+    expect(bandMoveMinutes(60, [v(75, true), v(90, false)])).toBe(75);
+    expect(bandMoveMinutes(60, [v(50, true)])).toBe(60);
+    expect(bandMoveMinutes(null, [])).toBeNull();
+  });
+});

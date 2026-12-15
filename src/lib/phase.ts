@@ -6,18 +6,22 @@ import { ACCENTS, type Accent, type AccentKey } from "./colors";
  * travel = sky, gear handling = amber, soundcheck = teal, show = violet, meeting = indigo.
  */
 const PHASE: Record<StepKind, AccentKey> = {
-  meet: "indigo",
-  load: "amber",
-  drive_out: "sky",
-  load_in: "amber",
+  move: "sky",
+  pack: "amber",
   soundcheck: "teal",
   show: "violet",
-  load_out: "amber",
-  drive_back: "sky",
-  unload: "amber",
-  finish: "slate",
   custom: "slate",
 };
+
+/** Getting there / going home are personal travel: indigo, the band's trips are sky. */
+export function stepAccentKey(step: { kind: StepKind; moveFrom?: string | null; moveTo?: string | null }): AccentKey {
+  if (step.kind === "move" && (step.moveFrom === "homes" || step.moveTo === "homes")) return "indigo";
+  return PHASE[step.kind];
+}
+
+export function stepAccent(step: { kind: StepKind; moveFrom?: string | null; moveTo?: string | null }): Accent {
+  return ACCENTS[stepAccentKey(step)];
+}
 
 export function phaseAccent(kind: StepKind): Accent {
   return ACCENTS[PHASE[kind]];

@@ -14,30 +14,24 @@ import {
 export const personRole = pgEnum("person_role", ["member", "crew"]);
 export const travelMode = pgEnum("travel_mode", ["DRIVE", "TRANSIT", "BICYCLE", "WALK"]);
 export const bundleHome = pgEnum("bundle_home", ["practice_room", "person_home"]);
-export const stepKind = pgEnum("step_kind", [
-  "meet",
-  "load",
-  "drive_out",
-  "load_in",
-  "soundcheck",
-  "show",
-  "load_out",
-  "drive_back",
-  "unload",
-  "finish",
-  "custom",
-]);
+/**
+ * move = people and/or gear travel from one place to another (with a per-car manifest),
+ * pack = gear into / out of the cars (named by where it sits: before a move "Bepakolás", after "Kipakolás").
+ */
+export const stepKind = pgEnum("step_kind", ["move", "pack", "soundcheck", "show", "custom"]);
+/** Ends of a move. homes = everyone's own place (gathering / going home). */
+export const movePlace = pgEnum("move_place", ["homes", "practice_room", "venue", "custom"]);
+/** What a move carries. */
+export const moveCargo = pgEnum("move_cargo", ["people", "gear", "both"]);
 export const endMode = pgEnum("end_mode", ["return", "continue"]);
 /** Where the day starts: the practice room, the previous event's venue (chained gigs) or a custom address (hotel). */
 export const startMode = pgEnum("start_mode", ["practice_room", "previous_event", "custom"]);
-export const leg = pgEnum("leg", ["out", "back"]);
 /**
- * Where a passenger gets in (outbound) / out (return):
- * none = at the practice room, home = at their place on the practice-room side of the trip,
- * enroute = at their place between the practice room and the venue.
+ * Where a passenger gets in / out on a move between two fixed places:
+ * none = at the start / end of the move, enroute = at their home on the way.
+ * In moves from / to homes every seat is a pickup / drop-off at home ("home").
  */
 export const seatStop = pgEnum("seat_stop", ["none", "home", "enroute"]);
-export const returnMode = pgEnum("return_mode", ["mirror", "custom"]);
 export const locationType = pgEnum("location_type", ["practice_room", "car", "person_home"]);
 export const moveSource = pgEnum("move_source", ["event", "manual"]);
 /** How much room a bundle takes: a seat holds 1 large, 2 medium or 4 small. */
@@ -146,6 +140,15 @@ export const settings = pgTable("settings", {
   ...timestamps,
 });
 
+/** Where a move goes and what it carries (null for other step kinds). */
+function moveFields() {
+  return {
+    moveFrom: movePlace("move_from"),
+    moveTo: movePlace("move_to"),
+    cargo: moveCargo(),
+  };
+}
+
 export const template = pgTable("template", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
@@ -161,10 +164,11 @@ export const templateStep = pgTable("template_step", {
     .references(() => template.id, { onDelete: "cascade" }),
   kind: stepKind().notNull(),
   label: text().notNull(),
-  /** For drive steps: fallback estimate until computed from the Routes API. */
+  /** For moves between fixed places: fallback estimate until computed from the Routes API. */
   durationMin: integer("duration_min").notNull().default(0),
-  /** Drive steps only: added on top of the computed drive time. */
+  /** Moves only: added on top of the computed drive time. */
   bufferMin: integer("buffer_min").notNull().default(0),
+  ...moveFields(),
   sort: integer().notNull().default(0),
 });
 
@@ -213,14 +217,9 @@ export const event = pgTable("event", {
   /** Optional packing at the practice room on an earlier day. */
   preloadStart: timestamp("preload_start", { withTimezone: true }),
   preloadDurationMin: integer("preload_duration_min"),
-  /** Computed drive minutes (without buffer), null until computed. */
-  driveOutMin: integer("drive_out_min"),
-  driveBackMin: integer("drive_back_min"),
   routesComputedAt: timestamp("routes_computed_at", { withTimezone: true }),
   /** Why something could not be computed (missing coordinates, no route…). */
   routesNote: text("routes_note"),
-  /** mirror: the return trip is regenerated from the outbound one after every outbound change. */
-  returnMode: returnMode("return_mode").notNull().default("mirror"),
   notes: text(),
   ...timestamps,
 });
@@ -243,9 +242,6 @@ export const eventPerson = pgTable(
     originAddress: text("origin_address"),
     originLat: doublePrecision("origin_lat"),
     originLng: doublePrecision("origin_lng"),
-    /** Computed travel minutes to the target, null until computed. */
-    travelMin: integer("travel_min"),
-    travelNote: text("travel_note"),
   },
   (t) => [uniqueIndex("event_person_event_person_idx").on(t.eventId, t.personId)],
 );
@@ -265,10 +261,20 @@ export const eventStep = pgTable("event_step", {
   bufferMin: integer("buffer_min").notNull().default(0),
   pinnedAt: timestamp("pinned_at", { withTimezone: true }),
   skipped: boolean().notNull().default(false),
+  ...moveFields(),
+  /** Moves to / from a custom place (e.g. the hotel). */
+  placeAddress: text("place_address"),
+  placeLat: doublePrecision("place_lat"),
+  placeLng: doublePrecision("place_lng"),
+  /** Moves between fixed places: computed drive minutes (longest car route, without buffer). */
+  computedMin: integer("computed_min"),
+  /**
+   * false: the manifest is a copy of an earlier move (the opposite one reversed, else the one
+   * before) and is refreshed from it; true once someone opened / edited it.
+   */
+  manifestOwn: boolean("manifest_own").notNull().default(false),
   sort: integer().notNull().default(0),
 });
-
-/** A car used on one leg of an event. */
 /**
  * The gear an event needs. When an event has any, only these show up as "not yet packed";
  * when it has none, every bundle does (as before gear templates existed).
@@ -287,6 +293,7 @@ export const eventNeed = pgTable(
   (t) => [uniqueIndex("event_need_idx").on(t.eventId, t.bundleId)],
 );
 
+/** A vehicle on one move of an event: a registered car, or (carId null) the driver's own unregistered car. */
 export const eventCar = pgTable(
   "event_car",
   {
@@ -294,22 +301,17 @@ export const eventCar = pgTable(
     eventId: uuid("event_id")
       .notNull()
       .references(() => event.id, { onDelete: "cascade" }),
-    leg: leg().notNull(),
-    carId: uuid("car_id")
+    stepId: uuid("step_id")
       .notNull()
-      .references(() => car.id, { onDelete: "cascade" }),
+      .references(() => eventStep.id, { onDelete: "cascade" }),
+    carId: uuid("car_id").references(() => car.id, { onDelete: "cascade" }),
     driverId: uuid("driver_id").references(() => person.id, { onDelete: "set null" }),
-    /**
-     * Computed drive minutes. Outbound: A = driver's origin → home pickups → practice room,
-     * B = practice room → en-route pickups → venue. Direct cars: A = the whole route to the venue.
-     * Return: B = venue → en-route drop-offs → practice room, A = practice room → home drop-offs → driver's origin.
-     */
-    segAMin: integer("seg_a_min"),
-    segBMin: integer("seg_b_min"),
+    /** Computed minutes of this vehicle's route through its stops (start of the move → end). */
+    routeMin: integer("route_min"),
     routeNote: text("route_note"),
     sort: integer().notNull().default(0),
   },
-  (t) => [uniqueIndex("event_car_leg_car_idx").on(t.eventId, t.leg, t.carId)],
+  (t) => [uniqueIndex("event_car_step_car_idx").on(t.stepId, t.carId)],
 );
 
 export const eventSeat = pgTable(
@@ -337,7 +339,9 @@ export const eventBundle = pgTable(
     eventId: uuid("event_id")
       .notNull()
       .references(() => event.id, { onDelete: "cascade" }),
-    leg: leg().notNull(),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => eventStep.id, { onDelete: "cascade" }),
     bundleId: uuid("bundle_id")
       .notNull()
       .references(() => bundle.id, { onDelete: "cascade" }),
@@ -345,7 +349,27 @@ export const eventBundle = pgTable(
       .notNull()
       .references(() => eventCar.id, { onDelete: "cascade" }),
   },
-  (t) => [uniqueIndex("event_bundle_leg_bundle_idx").on(t.eventId, t.leg, t.bundleId)],
+  (t) => [uniqueIndex("event_bundle_step_bundle_idx").on(t.stepId, t.bundleId)],
+);
+
+/** Computed own travel of a person on a move (when they are not in a car of it). */
+export const personMove = pgTable(
+  "person_move",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => eventStep.id, { onDelete: "cascade" }),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    travelMin: integer("travel_min"),
+    travelNote: text("travel_note"),
+  },
+  (t) => [uniqueIndex("person_move_step_person_idx").on(t.stepId, t.personId)],
 );
 
 /**
@@ -409,7 +433,8 @@ export type EventStep = typeof eventStep.$inferSelect;
 export type EventPerson = typeof eventPerson.$inferSelect;
 export type EventCar = typeof eventCar.$inferSelect;
 export type EventSeat = typeof eventSeat.$inferSelect;
-export type Leg = (typeof leg.enumValues)[number];
+export type MovePlace = (typeof movePlace.enumValues)[number];
+export type MoveCargo = (typeof moveCargo.enumValues)[number];
 export type BundleMove = typeof bundleMove.$inferSelect;
 export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];

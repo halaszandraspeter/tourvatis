@@ -47,21 +47,24 @@ when we are back and when the day ends. Small app, ~5–10 users, Hungarian UI.
 | Entity | Fields |
 |---|---|
 | `template` | name, end mode (`return` \| `continue`) |
-| `template_step` | kind, label, duration (min), buffer (min, drive steps only), sort |
+| `template_step` | kind, label, duration (min), buffer (min, moves only), move from/to + cargo, sort |
 
-Step kinds: `meet` · `load` · `drive_out` · `load_in` · `soundcheck` · `show` · `load_out` · `drive_back` · `unload` · `finish` · `custom`.
-`show` is the **anchor**. `drive_*` durations come from the Routes API, plus the template's buffer.
+Step kinds: `move` · `pack` · `soundcheck` · `show` · `custom`.
+- `show` is the **anchor**.
+- A `move` ("Utazás") goes **from one place to another**: `homes` (each person's own address), `practice_room`, `venue`, or a custom address (e.g. a hotel). Cargo: people, gear or both.
+- `pack` is one generic "Pakolás"; it reads as Bepakolás / Kipakolás depending on whether a gear move follows or precedes it.
+- The default template has 4 moves: homes → practice room (Gyülekezés), practice room → venue, venue → practice room, practice room → homes (Hazaindulás).
 
 ### Events
 | Entity | Fields |
 |---|---|
-| `event` | date, title, venue, source template, show start, start point (`practice_room` \| `previous_event` \| custom address), end mode, previous event (for chains), optional **pre-load** (start time, duration) on an earlier day, notes |
-| `event_step` | event, kind, label, duration, start time, **pinned**, skipped, sort |
-| `event_person` | event, person, attending (default: all active members), **goes direct to venue**, travel-mode override, origin-address override, computed leave time |
-| `event_car` | event, leg (`out` \| `back`), car, driver, computed route duration |
-| `event_car_stop` | event_car, sort, type (`pickup` \| `dropoff`), person, address + lat/lng, computed time |
-| `event_seat` | event_car, person |
-| `event_bundle` | event, leg, bundle, event_car |
+| `event` | date, title, venue, source template, show start, start point, end mode, previous event, optional **pre-load**, parking, notes |
+| `event_step` | event, kind, label, duration, start, **pinned**, skipped, sort; for moves: from/to, cargo, custom place, computed route minutes, `manifest_own` (false = still mirroring its source move) |
+| `event_person` | event, person, attending, **goes direct to venue**, travel-mode override, origin override |
+| `event_car` | move step, registered car (optional, "Kata autója" without plate), driver, computed route minutes |
+| `event_seat` | event_car, person, stop (`home` \| `enroute` \| `none`) |
+| `event_bundle` | move step, bundle, event_car |
+| `person_move` | move step, person, own travel minutes / note (people not in a car) |
 
 ### Gear location & history
 | Entity | Fields |
@@ -75,30 +78,22 @@ Step kinds: `meet` · `load` · `drive_out` · `load_in` · `soundcheck` · `sho
 ## Behaviour rules
 
 ### Timeline calculation
-1. Creating an event means picking a template, venue, date and show start. Steps are copied from the template.
-2. **Anchor = show start.** Steps before it chain backwards (each ends where the next begins). Steps after it chain forwards.
-3. **Pinned steps** (edited by hand, shown with a pin icon) keep their time and restart the chain from themselves. Changing the show start, venue or durations recalculates only unpinned steps. A pin can be removed.
-4. `drive_out` = **the longest outbound car route** (practice room → that car's en-route pickups → venue) + buffer, rounded up to 5 min. **A detour between the practice room and the venue shifts the whole band timeline.**
-5. `drive_back` works the same way, using the longest return route (including drop-offs).
-6. Warn (don't block) on overlapping/negative gaps and on a car over its seat count.
+1. Creating an event means picking a venue, date, show start, and optionally a timeline template and a gear template.
+2. **Anchor = show start.** Steps before it chain backwards, steps after it forwards. **Pinned steps** keep their time and restart the chain.
+3. **Band moves** (neither end is `homes`) take the longest car route (with en-route pickups/drop-offs) + buffer, rounded up to 5 min, and shift the whole timeline.
+4. **Homes moves** don't shift the band timeline: on the way there each car/person is timed to arrive by the move's end; on the way home each leaves at the move's start.
+5. Warn (don't block) on overlaps and on cars over their seat count.
 
-### Personal departures (separate "personal" lane, not part of the band timeline)
-- **Picked up by a car:** "Be ready at HH:MM" (pickup time from that car's route).
-- **Driver with pickups before the practice room:** leave home = meet − (home → pickups → practice room) − buffer. **These pickups do not shift the band timeline.**
-- **Everyone else:** leave = meet − travel time (their mode, home or overridden origin) − buffer.
-- **Goes direct to venue:** leave = `load_in` start − travel time (home/origin → venue) − buffer. Skips the practice room entirely.
-- Home address and travel mode are defaults, overridable per event.
-
-### Cars, seats, pickups
-- Each event has an **outbound** and a **return** board: one column per car, plus an "unassigned" pool of people and bundles. Drag and drop, or tap to move.
-- The owner is the default driver; anyone can be set as driver. Cars from any member can be added to an event.
-- Pickup stops are added per car (a person picked up from home, or at an address along the way). Non-members (crew) are saved people and can have pickups too.
-- **Return defaults to a mirror of outbound:** same cars, seats and gear, and people picked up from home are dropped off at home. It can be edited, or reset to empty ("újrakezdés").
+### Moves: who and what goes in which car
+- Every move step has its own board: cars (registered with plate, or any person's own car without plate), driver, riders with a stop type, and gear (registered cars only).
+- People not in a car travel on their own; their travel time is computed with their mode (transit checked for the actual time; late-night transit gaps give a warning).
+- **Mirroring:** a move copies the latest earlier move with the reverse endpoints (stops reversed) until it is first opened or edited. From then on it is independent, and contradictions with its source are shown as warnings ("Kata came with Peti but nobody takes her home").
+- **Personal plan per person:** leave home time, pickup ("be ready at"), drop-off and home arrival time. Napom shows these as personal steps before Gyülekezés and after Hazaindulás.
 
 ### Gear location tracking
 - Every bundle always has a **current location**: practice room, a specific car, or a member's home.
 - Location = the latest `bundle_move` whose effective time is now or earlier. Moves come from:
-  - **Events** (generated and regenerated on every save): at `load` → into the assigned outbound car; at `load_out` → into the assigned return car; at `unload` → back to the bundle's home location. If the event ends in `continue`, or `unload` is skipped, the gear **stays in the car**.
+  - **Events** (generated and regenerated on every save): gear goes into its car at the pack before each gear move (or at pre-load), and back to its home location after a move that ends at the practice room or at homes. If the event ends in `continue`, or that pack/move is skipped, the gear **stays in the car**.
   - **Manual moves**, by anyone, at any time.
 - **Planning a new event:** the outbound board is pre-filled from each bundle's projected location at that event's start (gear already in car A → assigned to car A). If someone reassigns it anyway, the event shows a move instruction: "Basszusláda: A → B, a próbateremben".
 - **Gear at a member's home travels with that member:** it goes automatically into the car carrying that member, or shows "X hozza" if they travel on their own. On return it goes back home with them.

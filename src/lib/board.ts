@@ -1,19 +1,13 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { Leg } from "@/db/schema";
+import { carriesGear, moveType } from "./timeline";
 
-async function legCarIds(eventId: string, leg: Leg) {
-  const rows = await db
-    .select({ id: schema.eventCar.id })
-    .from(schema.eventCar)
-    .where(and(eq(schema.eventCar.eventId, eventId), eq(schema.eventCar.leg, leg)));
-  return rows.map((r) => r.id);
-}
+type StepRow = typeof schema.eventStep.$inferSelect;
 
-/** A person is in at most one car per leg: take them out of every role on that leg. */
-export async function removePersonFromLeg(eventId: string, leg: Leg, personId: string) {
-  const ids = await legCarIds(eventId, leg);
+/** A person is in at most one vehicle per move: take them out of every role in that move. */
+export async function removePersonFromMove(stepId: string, personId: string) {
+  const ids = (await db.select({ id: schema.eventCar.id }).from(schema.eventCar).where(eq(schema.eventCar.stepId, stepId))).map((r) => r.id);
   if (!ids.length) return;
   await Promise.all([
     db.delete(schema.eventSeat).where(and(inArray(schema.eventSeat.eventCarId, ids), eq(schema.eventSeat.personId, personId))),
@@ -24,37 +18,76 @@ export async function removePersonFromLeg(eventId: string, leg: Leg, personId: s
   ]);
 }
 
-/** Regenerate the return leg as a copy of the outbound one: same cars, drivers, seats, stops, gear. */
-export async function mirrorReturnLeg(eventId: string) {
-  const [, , outCars, outBundles] = await Promise.all([
-    db.delete(schema.eventCar).where(and(eq(schema.eventCar.eventId, eventId), eq(schema.eventCar.leg, "back"))),
-    db.delete(schema.eventBundle).where(and(eq(schema.eventBundle.eventId, eventId), eq(schema.eventBundle.leg, "back"))),
-    db.select().from(schema.eventCar).where(and(eq(schema.eventCar.eventId, eventId), eq(schema.eventCar.leg, "out"))),
-    db.select().from(schema.eventBundle).where(and(eq(schema.eventBundle.eventId, eventId), eq(schema.eventBundle.leg, "out"))),
-  ]);
-  if (!outCars.length) return;
-  const outSeats = await db.select().from(schema.eventSeat).where(inArray(schema.eventSeat.eventCarId, outCars.map((c) => c.id)));
+/** Take someone out of every vehicle of an event (e.g. they are not coming). */
+export async function removePersonFromEvent(eventId: string, personId: string) {
+  const steps = await db.select({ id: schema.eventStep.id }).from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId));
+  await Promise.all(steps.map((s) => removePersonFromMove(s.id, personId)));
+}
 
-  const backCars = await db
+/**
+ * The move a move is first filled from: the latest earlier move going the opposite way
+ * (venue → practice room copies practice room → venue, going home copies getting there).
+ */
+export function sourceMove<T extends Pick<StepRow, "id" | "kind" | "moveFrom" | "moveTo">>(steps: T[], stepId: string): T | null {
+  const i = steps.findIndex((s) => s.id === stepId);
+  const m = steps[i];
+  if (!m || m.kind !== "move") return null;
+  for (let j = i - 1; j >= 0; j--) {
+    const s = steps[j];
+    if (s.kind === "move" && s.moveFrom === m.moveTo && s.moveTo === m.moveFrom) return s;
+  }
+  return null;
+}
+
+/** Replace a move's vehicles, riders and gear with a copy of another move's (stops in reverse order). */
+export async function copyMove(eventId: string, from: StepRow, to: StepRow) {
+  await db.delete(schema.eventCar).where(eq(schema.eventCar.stepId, to.id));
+  const cars = await db.select().from(schema.eventCar).where(eq(schema.eventCar.stepId, from.id)).orderBy(asc(schema.eventCar.sort));
+  if (!cars.length) return;
+  const [seats, bundles] = await Promise.all([
+    db.select().from(schema.eventSeat).where(inArray(schema.eventSeat.eventCarId, cars.map((c) => c.id))),
+    carriesGear(from) && carriesGear(to) ? db.select().from(schema.eventBundle).where(eq(schema.eventBundle.stepId, from.id)) : Promise.resolve([]),
+  ]);
+  const created = await db
     .insert(schema.eventCar)
-    .values(outCars.map((c) => ({ eventId, leg: "back" as const, carId: c.carId, driverId: c.driverId, sort: c.sort })))
+    .values(cars.map((c) => ({ eventId, stepId: to.id, carId: c.carId, driverId: c.driverId, sort: c.sort })))
     .returning();
-  const map = new Map(outCars.map((c) => [c.id, backCars.find((b) => b.carId === c.carId)!.id]));
+  const map = new Map(cars.map((c, i) => [c.id, created[i].id]));
+  const sameKind = (moveType(from) === "band") === (moveType(to) === "band");
   await Promise.all([
-    outSeats.length
-      ? db.insert(schema.eventSeat).values(outSeats.map((s) => ({ eventCarId: map.get(s.eventCarId)!, personId: s.personId, stop: s.stop, sort: s.sort })))
+    seats.length
+      ? db.insert(schema.eventSeat).values(
+          seats.map((s) => ({
+            eventCarId: map.get(s.eventCarId)!,
+            personId: s.personId,
+            stop: sameKind ? s.stop : ("none" as const),
+            // Picked up first on the way there = dropped off last on the way back.
+            sort: 1000 - s.sort,
+          })),
+        )
       : null,
-    outBundles.length
-      ? db.insert(schema.eventBundle).values(outBundles.map((b) => ({ eventId, leg: "back" as const, bundleId: b.bundleId, eventCarId: map.get(b.eventCarId)! })))
+    bundles.length
+      ? db.insert(schema.eventBundle).values(bundles.map((b) => ({ eventId, stepId: to.id, bundleId: b.bundleId, eventCarId: map.get(b.eventCarId)! })))
       : null,
   ]);
 }
 
+/**
+ * Moves nobody has opened or edited yet follow the move they are copied from.
+ * Called after every board change.
+ */
+export async function syncMirrors(eventId: string) {
+  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  for (const s of steps) {
+    if (s.kind !== "move" || s.manifestOwn) continue;
+    const src = sourceMove(steps, s.id);
+    if (src) await copyMove(eventId, src, s);
+  }
+}
 
 /**
- * Chained gigs: start a new event with the people, cars, seats and gear the previous event
- * ended with (its return board, or its outbound board when there is no return board).
- * Seats become plain "rides along" since everyone starts from the same place.
+ * Chained gigs: start a new event with the people, cars, riders and gear the previous event
+ * ended with (its last band move that has cars) on the new event's first band move.
  */
 export async function copyBoardFromEvent(fromEventId: string, toEventId: string) {
   const prevPeople = await db.select().from(schema.eventPerson).where(eq(schema.eventPerson.eventId, fromEventId));
@@ -62,46 +95,35 @@ export async function copyBoardFromEvent(fromEventId: string, toEventId: string)
     await db
       .insert(schema.eventPerson)
       .values({ eventId: toEventId, personId: p.personId, attending: p.attending })
-      .onConflictDoUpdate({
-        target: [schema.eventPerson.eventId, schema.eventPerson.personId],
-        set: { attending: p.attending },
-      });
+      .onConflictDoUpdate({ target: [schema.eventPerson.eventId, schema.eventPerson.personId], set: { attending: p.attending } });
   }
-
-  const allCars = await db.select().from(schema.eventCar).where(eq(schema.eventCar.eventId, fromEventId));
-  const leg: Leg = allCars.some((c) => c.leg === "back") ? "back" : "out";
-  const cars = allCars.filter((c) => c.leg === leg);
-  if (!cars.length) return;
-  const seats = await db.select().from(schema.eventSeat).where(inArray(schema.eventSeat.eventCarId, cars.map((c) => c.id)));
-  const bundles = await db
-    .select()
-    .from(schema.eventBundle)
-    .where(and(eq(schema.eventBundle.eventId, fromEventId), eq(schema.eventBundle.leg, leg)));
+  const [fromSteps, toSteps] = await Promise.all([
+    db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, fromEventId)).orderBy(asc(schema.eventStep.sort)),
+    db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, toEventId)).orderBy(asc(schema.eventStep.sort)),
+  ]);
+  const target = toSteps.find((s) => moveType(s) === "band");
+  if (!target) return;
+  const withCars = new Set(
+    (await db.select({ stepId: schema.eventCar.stepId }).from(schema.eventCar).where(eq(schema.eventCar.eventId, fromEventId))).map((r) => r.stepId),
+  );
+  // On a "continue" day the trip back is skipped, so this is the last trip that happened.
+  const source = fromSteps.find((s) => moveType(s) === "band" && s.moveTo === "venue" && withCars.has(s.id));
+  if (!source) return;
+  await copyMove(toEventId, source, target);
+  // Everyone starts from the same place: plain "rides along"; people not coming are left out.
   const attending = new Set(prevPeople.filter((p) => p.attending).map((p) => p.personId));
-
-  const newCars = await db
-    .insert(schema.eventCar)
-    .values(
-      cars.map((c) => ({
-        eventId: toEventId,
-        leg: "out" as const,
-        carId: c.carId,
-        driverId: c.driverId && attending.has(c.driverId) ? c.driverId : null,
-        sort: c.sort,
-      })),
-    )
-    .returning();
-  const map = new Map(cars.map((c) => [c.id, newCars.find((n) => n.carId === c.carId)!.id]));
-  const keptSeats = seats.filter((s) => attending.has(s.personId));
-  if (keptSeats.length) {
-    await db
-      .insert(schema.eventSeat)
-      .values(keptSeats.map((s) => ({ eventCarId: map.get(s.eventCarId)!, personId: s.personId, stop: "none" as const, sort: s.sort })));
+  const cars = await db.select().from(schema.eventCar).where(eq(schema.eventCar.stepId, target.id));
+  if (cars.length) {
+    const ids = cars.map((c) => c.id);
+    const seats = await db.select().from(schema.eventSeat).where(inArray(schema.eventSeat.eventCarId, ids));
+    await Promise.all([
+      db.update(schema.eventSeat).set({ stop: "none" }).where(inArray(schema.eventSeat.eventCarId, ids)),
+      ...seats.filter((s) => !attending.has(s.personId)).map((s) => db.delete(schema.eventSeat).where(eq(schema.eventSeat.id, s.id))),
+      ...cars
+        .filter((c) => c.driverId && !attending.has(c.driverId))
+        .map((c) => db.update(schema.eventCar).set({ driverId: null }).where(eq(schema.eventCar.id, c.id))),
+    ]);
   }
-  if (bundles.length) {
-    await db
-      .insert(schema.eventBundle)
-      .values(bundles.map((b) => ({ eventId: toEventId, leg: "out" as const, bundleId: b.bundleId, eventCarId: map.get(b.eventCarId)! })));
-  }
-  await mirrorReturnLeg(toEventId);
+  await db.update(schema.eventStep).set({ manifestOwn: true }).where(eq(schema.eventStep.id, target.id));
+  await syncMirrors(toEventId);
 }

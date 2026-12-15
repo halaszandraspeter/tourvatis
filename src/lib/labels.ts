@@ -16,21 +16,32 @@ export const travelModes = Object.keys(travelModeLabel) as TravelMode[];
 export const roles = Object.keys(roleLabel) as Role[];
 
 export const stepKindLabel = {
-  meet: "Gyülekező",
-  load: "Bepakolás az autókba",
-  drive_out: "Utazás a helyszínre",
-  load_in: "Behordás, színpadépítés",
+  move: "Utazás",
+  pack: "Pakolás",
   soundcheck: "Hangpróba",
   show: "Koncert",
-  load_out: "Bontás, kihordás",
-  drive_back: "Utazás vissza",
-  unload: "Kipakolás a próbateremben",
-  finish: "Vége",
   custom: "Egyéb",
 } as const;
 
 export type StepKind = keyof typeof stepKindLabel;
 export const stepKinds = Object.keys(stepKindLabel) as StepKind[];
+
+export const movePlaceLabel = {
+  homes: "Otthonok",
+  practice_room: "Próbaterem",
+  venue: "Helyszín",
+  custom: "Egyéb hely",
+} as const;
+export type MovePlace = keyof typeof movePlaceLabel;
+export const movePlaces = Object.keys(movePlaceLabel) as MovePlace[];
+
+export const moveCargoLabel = {
+  people: "Emberek",
+  gear: "Cucc",
+  both: "Emberek és cucc",
+} as const;
+export type MoveCargo = keyof typeof moveCargoLabel;
+export const moveCargos = Object.keys(moveCargoLabel) as MoveCargo[];
 
 export const endModeLabel = {
   return: "Vissza a próbaterembe",
@@ -50,25 +61,39 @@ export const startModeLabel = {
   custom: "Egyéni cím (pl. szállás)",
 } as const;
 
-/** Default steps for a new template. Drive durations are estimates until computed from the map. */
-export const DEFAULT_TEMPLATE_STEPS: { kind: StepKind; label: string; durationMin: number; bufferMin: number }[] = [
-  { kind: "meet", label: "Gyülekező", durationMin: 15, bufferMin: 0 },
-  { kind: "load", label: "Bepakolás az autókba", durationMin: 30, bufferMin: 0 },
-  { kind: "drive_out", label: "Utazás a helyszínre", durationMin: 60, bufferMin: 15 },
-  { kind: "load_in", label: "Behordás, színpadépítés", durationMin: 45, bufferMin: 0 },
+export type TemplateStepDef = {
+  kind: StepKind;
+  label: string;
+  durationMin: number;
+  bufferMin: number;
+  moveFrom?: MovePlace | null;
+  moveTo?: MovePlace | null;
+  cargo?: MoveCargo | null;
+};
+
+/**
+ * Default steps for a new template: four moves (getting there, to the venue, back, going home) with
+ * packing around them. Travel times of the band's trips are estimates until computed from the map.
+ */
+export const DEFAULT_TEMPLATE_STEPS: TemplateStepDef[] = [
+  { kind: "move", label: "Gyülekezés", durationMin: 15, bufferMin: 0, moveFrom: "homes", moveTo: "practice_room", cargo: "people" },
+  { kind: "pack", label: "Pakolás", durationMin: 30, bufferMin: 0 },
+  { kind: "move", label: "Utazás a helyszínre", durationMin: 60, bufferMin: 15, moveFrom: "practice_room", moveTo: "venue", cargo: "both" },
+  { kind: "pack", label: "Pakolás", durationMin: 45, bufferMin: 0 },
   { kind: "soundcheck", label: "Hangpróba", durationMin: 45, bufferMin: 0 },
   { kind: "custom", label: "Szabadidő, vacsora", durationMin: 60, bufferMin: 0 },
   { kind: "show", label: "Koncert", durationMin: 60, bufferMin: 0 },
-  { kind: "load_out", label: "Bontás, kihordás", durationMin: 45, bufferMin: 0 },
-  { kind: "drive_back", label: "Utazás vissza", durationMin: 60, bufferMin: 15 },
-  { kind: "unload", label: "Kipakolás a próbateremben", durationMin: 30, bufferMin: 0 },
-  { kind: "finish", label: "Vége", durationMin: 0, bufferMin: 0 },
+  { kind: "pack", label: "Pakolás", durationMin: 45, bufferMin: 0 },
+  { kind: "move", label: "Utazás vissza", durationMin: 60, bufferMin: 15, moveFrom: "venue", moveTo: "practice_room", cargo: "both" },
+  { kind: "pack", label: "Pakolás", durationMin: 30, bufferMin: 0 },
+  { kind: "move", label: "Hazaindulás", durationMin: 0, bufferMin: 0, moveFrom: "practice_room", moveTo: "homes", cargo: "people" },
 ];
 
-/** Seat stop labels per leg (getting in on the way there, getting out on the way back). */
+/** Seat stop options per kind of move. */
 export const stopLabel = {
-  out: { none: "Próbateremnél száll be", home: "Otthonról veszik fel", enroute: "Útközben veszik fel" },
-  back: { none: "Próbateremnél száll ki", home: "Hazaviszik", enroute: "Útközben teszik ki" },
+  gather: { home: "Otthonról veszi fel", none: "A sofőrrel indul" },
+  band: { none: "Végig utazik", enroute: "Útközben száll be / ki" },
+  disperse: { home: "Hazaviszi", none: "A sofőrrel száll ki" },
 } as const;
 
 export const bundleSizeLabel = {

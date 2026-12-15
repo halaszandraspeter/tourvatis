@@ -5,14 +5,14 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { stepKindLabel, stepKinds, type StepKind } from "@/lib/labels";
-import { computeTimeline, isDrive } from "@/lib/timeline";
+import { moveCargoLabel, moveCargos, movePlaceLabel, movePlaces, stepKindLabel, stepKinds, type StepKind, type TemplateStepDef } from "@/lib/labels";
+import { computeTimeline, isBandMove, stepLabel } from "@/lib/timeline";
 import { formatTime, parseLocalDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { phaseAccent } from "@/lib/phase";
-import { stepIcon } from "@/lib/step-visual";
+import { stepAccent } from "@/lib/phase";
+import { iconOf } from "@/lib/step-visual";
 
-export type EditorStep = { kind: StepKind; label: string; durationMin: number; bufferMin: number };
+export type EditorStep = TemplateStepDef;
 type Row = EditorStep & { key: number };
 
 let nextKey = 0;
@@ -41,9 +41,20 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
     return new Map(t.steps.map((s) => [s.id, s]));
   }, [rows, endMode]);
 
-  // Only "Egyéb" steps have their own name; the others are named after their type.
-  const labelOf = (r: EditorStep) => (r.kind === "custom" ? r.label : stepKindLabel[r.kind]);
-  const payload = JSON.stringify(rows.map((r) => ({ kind: r.kind, label: labelOf(r), durationMin: r.durationMin, bufferMin: r.bufferMin })));
+  // "Egyéb" and travel steps have their own name; the others are named after their type.
+  const named = (k: StepKind) => k === "custom" || k === "move";
+  const labelOf = (r: EditorStep) => (named(r.kind) ? r.label : stepKindLabel[r.kind]);
+  const payload = JSON.stringify(
+    rows.map((r) => ({
+      kind: r.kind,
+      label: labelOf(r),
+      durationMin: r.durationMin,
+      bufferMin: r.bufferMin,
+      moveFrom: r.kind === "move" ? (r.moveFrom ?? "practice_room") : null,
+      moveTo: r.kind === "move" ? (r.moveTo ?? "venue") : null,
+      cargo: r.kind === "move" ? (r.cargo ?? "both") : null,
+    })),
+  );
 
   return (
     <div className="flex flex-col gap-2">
@@ -54,15 +65,16 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
       <ol className="flex flex-col gap-2">
         {rows.map((r, i) => {
           const p = preview.get(String(r.key));
-          const a = phaseAccent(r.kind);
-          const Icon = stepIcon[r.kind];
+          const a = stepAccent(r);
+          const Icon = iconOf({ ...r, packRole: p?.packRole ?? null });
+          const band = isBandMove(r);
           return (
             <li
               key={r.key}
               className={cn(
                 "rounded-xl border p-3",
                 r.kind === "show" && cn(a.border, a.soft),
-                isDrive(r.kind) && "border-dashed border-sky-300 bg-sky-50/40 dark:border-sky-800 dark:bg-sky-950/20",
+                band && "border-dashed border-sky-300 bg-sky-50/40 dark:border-sky-800 dark:bg-sky-950/20",
               )}
             >
               <div className="flex items-center gap-2">
@@ -72,22 +84,24 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                 <span
                   className={cn(
                     "flex size-8 shrink-0 items-center justify-center",
-                    isDrive(r.kind) ? "rounded-full bg-sky-600 text-white" : cn("rounded-lg border", a.soft, a.text, a.border),
+                    band ? "rounded-full bg-sky-600 text-white" : cn("rounded-lg border", a.soft, a.text, a.border),
                   )}
                   aria-hidden
                 >
                   <Icon className="size-4" />
                 </span>
-                {r.kind === "custom" ? (
+                {named(r.kind) ? (
                   <Input
                     aria-label="Lépés neve"
                     value={r.label}
-                    placeholder="pl. Vacsora"
+                    placeholder={r.kind === "move" ? "pl. Gyülekezés" : "pl. Vacsora"}
                     onChange={(e) => update(r.key, { label: e.target.value })}
                     className="flex-1"
                   />
                 ) : (
-                  <span className={cn("flex-1 truncate", r.kind === "show" && "font-semibold")}>{stepKindLabel[r.kind]}</span>
+                  <span className={cn("flex-1 truncate", r.kind === "show" && "font-semibold")}>
+                    {p ? stepLabel(p) : stepKindLabel[r.kind]}
+                  </span>
                 )}
                 <Button type="button" variant="ghost" size="icon" aria-label="Fel" onClick={() => move(i, -1)} disabled={i === 0}>
                   <ArrowUp />
@@ -111,8 +125,10 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                   value={r.kind}
                   onChange={(e) => {
                     const kind = e.target.value as StepKind;
-                    // Switching to "Egyéb" starts from the current type's name, ready to edit.
-                    update(r.key, kind === "custom" && r.kind !== "custom" ? { kind, label: stepKindLabel[r.kind] } : { kind });
+                    // Switching to a named type starts from the current type's name, ready to edit.
+                    const patch: Partial<EditorStep> = named(kind) && !named(r.kind) ? { kind, label: stepKindLabel[r.kind] } : { kind };
+                    if (kind === "move" && !r.moveFrom) Object.assign(patch, { moveFrom: "practice_room", moveTo: "venue", cargo: "both", bufferMin: 15 });
+                    update(r.key, patch);
                   }}
                   className="w-auto"
                 >
@@ -128,9 +144,29 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                     onChange={(e) => update(r.key, { durationMin: Number(e.target.value) || 0 })}
                     className="w-20"
                   />
-                  perc{isDrive(r.kind) && " (becslés)"}
+                  perc{band && " (becslés)"}
                 </label>
-                {isDrive(r.kind) && (
+                {r.kind === "move" && (
+                  <>
+                    <NativeSelect aria-label="Honnan" value={r.moveFrom ?? "practice_room"} onChange={(e) => update(r.key, { moveFrom: e.target.value as EditorStep["moveFrom"] })} className="w-auto">
+                      {movePlaces.map((pl) => (
+                        <option key={pl} value={pl}>{movePlaceLabel[pl]}</option>
+                      ))}
+                    </NativeSelect>
+                    →
+                    <NativeSelect aria-label="Hova" value={r.moveTo ?? "venue"} onChange={(e) => update(r.key, { moveTo: e.target.value as EditorStep["moveTo"] })} className="w-auto">
+                      {movePlaces.map((pl) => (
+                        <option key={pl} value={pl}>{movePlaceLabel[pl]}</option>
+                      ))}
+                    </NativeSelect>
+                    <NativeSelect aria-label="Mit visz" value={r.cargo ?? "both"} onChange={(e) => update(r.key, { cargo: e.target.value as EditorStep["cargo"] })} className="w-auto">
+                      {moveCargos.map((c) => (
+                        <option key={c} value={c}>{moveCargoLabel[c]}</option>
+                      ))}
+                    </NativeSelect>
+                  </>
+                )}
+                {band && (
                   <label className="flex items-center gap-1">
                     +
                     <Input

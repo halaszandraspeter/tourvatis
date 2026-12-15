@@ -23,20 +23,30 @@ import { loadEvent } from "@/lib/events";
 import { loadLog } from "@/lib/changelog";
 import { isUuid } from "@/lib/form-data";
 import { hasGoogleKey, mapsLink } from "@/lib/google";
-import { endModeLabel, startModeLabel } from "@/lib/labels";
+import { endModeLabel, movePlaceLabel, movePlaces, startModeLabel, stepKindLabel } from "@/lib/labels";
+import type { Board } from "@/lib/events";
 import type { TimelineWarning } from "@/lib/timeline";
 import { formatDateTime, formatDayLong, formatTime, now, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
 import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
 import { AttendeeList } from "./attendees";
-import { CarBoards } from "./car-board";
+import { MoveBoard } from "./car-board";
 import { GearList } from "./gear-list";
 import { TimelineView } from "./timeline-view";
 import { KeyTimes } from "@/components/key-times";
 
-export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
+/** "2 autó · 3 saját úton": what a move's board says at a glance. */
+function summaryOf(b: Board) {
+  const parts: string[] = [];
+  if (b.cars.length) parts.push(`${b.cars.length} autó`);
+  if (b.poolPeople.length) parts.push(`${b.poolPeople.length} ${b.moveType === "band" ? "nincs autóban" : "saját úton"}`);
+  if (b.gear && b.poolBundles.length) parts.push(`${b.poolBundles.length} cucc nincs bepakolva`);
+  if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} ellentmondás`);
+  return parts.join(" · ") || null;
+}
+
+export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">) {
   const { id } = await params;
-  const { leg } = await searchParams;
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
@@ -67,6 +77,13 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const candidates = people.filter((p) => !comingIds.has(p.id)).map((p) => ({ personId: p.id, name: p.name, crew: p.role === "crew" }));
 
   const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
+  const attendingPeople = attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId }));
+  const moves = new Map(
+    boards.map((b) => [
+      b.stepId,
+      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b) },
+    ]),
+  );
   const warningText = (w: TimelineWarning) =>
     w.type === "overlap"
       ? `${w.minutes} perc ütközés: „${label(w.stepId)}” még tart, amikor „${label(w.nextStepId)}” kezdődik.`
@@ -86,6 +103,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         venueName={venue?.name ?? "Helyszín"}
         now={current}
         weather={weather?.byStep}
+        moves={moves}
       />
     </>
   );
@@ -203,6 +221,13 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
               <Field label="Név" htmlFor="new-label">
                 <Input id="new-label" name="label" placeholder="pl. Interjú" required />
               </Field>
+              <Field label="Típus" htmlFor="new-kind">
+                <NativeSelect id="new-kind" name="kind" defaultValue="custom">
+                  {(["custom", "pack", "move", "soundcheck"] as const).map((k) => (
+                    <option key={k} value={k}>{stepKindLabel[k]}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
               <Field label="Időtartam (perc)" htmlFor="new-dur">
                 <Input id="new-dur" name="durationMin" type="number" min={0} defaultValue={15} />
               </Field>
@@ -210,6 +235,20 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
                 <NativeSelect id="new-after" name="afterStepId">
                   {timeline.steps.map((s) => (
                     <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field label="Utazásnál: honnan" htmlFor="new-from">
+                <NativeSelect id="new-from" name="moveFrom" defaultValue="practice_room">
+                  {movePlaces.map((p) => (
+                    <option key={p} value={p}>{movePlaceLabel[p]}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field label="Utazásnál: hova" htmlFor="new-to">
+                <NativeSelect id="new-to" name="moveTo" defaultValue="venue">
+                  {movePlaces.map((p) => (
+                    <option key={p} value={p}>{movePlaceLabel[p]}</option>
                   ))}
                 </NativeSelect>
               </Field>
@@ -227,17 +266,8 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         startLabel={startLabel}
       />
 
-      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} />
+      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} hasGearMove={boards.some((b) => b.gear)} />
 
-      <CarBoards
-        eventId={event.id}
-        boards={boards}
-        endMode={event.endMode}
-        returnMode={event.returnMode}
-        initialLeg={leg === "back" ? "back" : "out"}
-        attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId }))}
-        candidates={candidates}
-      />
 
       {log.rows.length > 0 && (
         <section className="mt-6" data-testid="event-log">

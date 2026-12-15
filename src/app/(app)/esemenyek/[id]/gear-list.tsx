@@ -28,11 +28,13 @@ export function GearList({
   needs,
   addable,
   templates,
+  hasGearMove,
 }: {
   eventId: string;
   needs: Need[];
   addable: { id: string; name: string }[];
   templates: { id: string; name: string }[];
+  hasGearMove: boolean;
 }) {
   const [pending, start] = useTransition();
   const run = (fields: Record<string, string>) => {
@@ -61,6 +63,11 @@ export function GearList({
         )}
         {pending && <span className="text-xs text-muted-foreground">Mentés…</span>}
       </div>
+      {!hasGearMove && (
+        <p className="mb-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200" data-testid="no-gear-move">
+          A menetrendben nincs olyan utazás, ami cuccot visz, ezért nincs hova beosztani. Adj hozzá egy „Utazás” lépést (cucc vagy mindkettő).
+        </p>
+      )}
       {needs.length === 0 ? (
         <p className="mb-2 text-sm text-muted-foreground">
           Nincs cucc lista, ezért minden cucc megjelenik a beosztásnál. Válassz sablont vagy adj hozzá cuccokat, ha csak a szükségeseket akarod látni.

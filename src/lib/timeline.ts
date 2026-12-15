@@ -1,17 +1,16 @@
 // Pure timeline engine. No DB / framework imports, unit-tested in timeline.test.ts.
+//
+// A day is a list of steps. Most are activities at one place (pack, soundcheck, show, custom);
+// "move" steps take people and/or gear from one place to another:
+// - gather:   homes → a place (everyone gets to the practice room, each from their own home),
+// - band:     place → place (the band cars from the practice room to the venue and back),
+// - disperse: a place → homes (everyone goes home).
+// A "pack" step is loading or unloading: it is loading when a move follows, unloading when one precedes.
 
-export type StepKind =
-  | "meet"
-  | "load"
-  | "drive_out"
-  | "load_in"
-  | "soundcheck"
-  | "show"
-  | "load_out"
-  | "drive_back"
-  | "unload"
-  | "finish"
-  | "custom";
+export type StepKind = "move" | "pack" | "soundcheck" | "show" | "custom";
+export type MovePlace = "homes" | "practice_room" | "venue" | "custom";
+export type MoveCargo = "people" | "gear" | "both";
+export type MoveType = "gather" | "band" | "disperse";
 
 export type StepInput = {
   id: string;
@@ -21,6 +20,15 @@ export type StepInput = {
   bufferMin: number;
   pinnedAt: Date | null;
   skipped: boolean;
+  moveFrom?: MovePlace | null;
+  moveTo?: MovePlace | null;
+  cargo?: MoveCargo | null;
+  /** Band moves: computed travel minutes (longest car route), before buffer. */
+  computedMin?: number | null;
+  /** Moves from / to a "custom" place: where that is. */
+  placeAddress?: string | null;
+  placeLat?: number | null;
+  placeLng?: number | null;
 };
 
 export type EventInput = {
@@ -28,25 +36,26 @@ export type EventInput = {
   endMode: "return" | "continue";
   preloadStart: Date | null;
   preloadDurationMin: number | null;
-  /** Not the practice room → the gear is already in the cars, nothing to pack. */
+  /** Not the practice room → everyone and the gear are already together in the cars. */
   startMode?: "practice_room" | "previous_event" | "custom";
 };
 
-/** Computed drive times (minutes, without buffer). Absent → the step's own estimate is used. */
-export type DriveTimes = { out?: number | null; back?: number | null };
-
 export type SkipReason = "manual" | "preload" | "continue" | "chained";
+export type PackRole = "in" | "out" | null;
 
 export type ComputedStep = StepInput & {
   start: Date | null;
   end: Date | null;
-  /** Duration actually used in the chain (drive steps: drive + buffer, rounded up to 5). */
+  /** Duration actually used in the chain (band moves: travel + buffer, rounded up to 5). */
   effectiveMin: number;
-  /** true when the drive duration came from the Routes API rather than the template estimate. */
+  /** true when a band move's travel time came from the Routes API rather than the estimate. */
   driveComputed: boolean;
-  /** Drive steps: the drive minutes used before buffer/rounding. Others: the duration. */
+  /** Band moves: the travel minutes used before buffer/rounding. Others: the duration. */
   baseMin: number;
   skipReason: SkipReason | null;
+  moveType: MoveType | null;
+  /** Pack steps: loading into the cars ("in") or unloading ("out"). */
+  packRole: PackRole;
 };
 
 export type TimelineWarning =
@@ -64,23 +73,55 @@ const MIN = 60_000;
 const addMin = (d: Date, m: number) => new Date(d.getTime() + m * MIN);
 export const ceilTo5 = (m: number) => Math.ceil(m / 5) * 5;
 
-export function isDrive(kind: StepKind) {
-  return kind === "drive_out" || kind === "drive_back";
+export function moveType(s: Pick<StepInput, "kind" | "moveFrom" | "moveTo">): MoveType | null {
+  if (s.kind !== "move") return null;
+  if (s.moveFrom === "homes") return "gather";
+  if (s.moveTo === "homes") return "disperse";
+  return "band";
 }
 
-function skipReason(step: StepInput, event: EventInput): SkipReason | null {
-  if (step.skipped) return "manual";
-  if (step.kind === "load" && event.preloadStart) return "preload";
-  if (step.kind === "load" && event.startMode && event.startMode !== "practice_room") return "chained";
-  if ((step.kind === "drive_back" || step.kind === "unload") && event.endMode === "continue") return "continue";
-  return null;
+export const isBandMove = (s: Pick<StepInput, "kind" | "moveFrom" | "moveTo">) => moveType(s) === "band";
+export const carriesGear = (s: Pick<StepInput, "kind" | "cargo">) => s.kind === "move" && s.cargo !== "people";
+export const carriesPeople = (s: Pick<StepInput, "kind" | "cargo">) => s.kind === "move" && s.cargo !== "gear";
+
+/** Generic pack steps are named after what they do here; custom names are kept. */
+export const GENERIC_PACK_LABELS = ["", "Pakolás", "Bepakolás", "Kipakolás"];
+export function stepLabel(s: Pick<ComputedStep, "kind" | "label" | "packRole">) {
+  if (s.kind === "pack" && GENERIC_PACK_LABELS.includes(s.label.trim())) {
+    return s.packRole === "in" ? "Bepakolás" : s.packRole === "out" ? "Kipakolás" : "Pakolás";
+  }
+  return s.label;
 }
 
-function effectiveDuration(step: StepInput, drive: DriveTimes): { min: number; base: number; computed: boolean } {
-  if (!isDrive(step.kind)) return { min: Math.max(0, step.durationMin), base: Math.max(0, step.durationMin), computed: false };
-  const computed = step.kind === "drive_out" ? drive.out : drive.back;
-  const base = Math.max(0, computed ?? step.durationMin);
-  return { min: ceilTo5(base + Math.max(0, step.bufferMin)), base, computed: computed != null };
+function skipReasons(steps: StepInput[], event: EventInput): (SkipReason | null)[] {
+  const out: (SkipReason | null)[] = steps.map((s) => (s.skipped ? "manual" : null));
+  const firstBand = steps.findIndex((s, i) => out[i] === null && isBandMove(s));
+  const chained = event.startMode != null && event.startMode !== "practice_room";
+  if (firstBand >= 0) {
+    for (let i = 0; i < firstBand; i++) {
+      if (out[i] !== null) continue;
+      const s = steps[i];
+      if (chained && (s.kind === "pack" || s.kind === "move")) out[i] = "chained";
+      else if (event.preloadStart && s.kind === "pack") out[i] = "preload";
+    }
+  }
+  if (event.endMode === "continue") {
+    const show = steps.findIndex((s) => s.kind === "show");
+    const back = steps.findIndex((s, i) => i > show && out[i] === null && isBandMove(s) && s.moveTo === "practice_room");
+    if (back >= 0) {
+      for (let i = back; i < steps.length; i++) {
+        if (out[i] === null && (steps[i].kind === "pack" || steps[i].kind === "move")) out[i] = "continue";
+      }
+    }
+  }
+  return out;
+}
+
+function effectiveDuration(step: StepInput): { min: number; base: number; computed: boolean } {
+  const own = Math.max(0, step.durationMin);
+  if (!isBandMove(step)) return { min: own, base: own, computed: false };
+  const base = Math.max(0, step.computedMin ?? own);
+  return { min: ceilTo5(base + Math.max(0, step.bufferMin)), base, computed: step.computedMin != null };
 }
 
 /**
@@ -88,9 +129,10 @@ function effectiveDuration(step: StepInput, drive: DriveTimes): { min: number; b
  * steps after chain forwards. A pinned step keeps its time and restarts the chain from itself.
  * Skipped steps take no time and get no start.
  */
-export function computeTimeline(event: EventInput, steps: StepInput[], drive: DriveTimes = {}): Timeline {
-  const out: ComputedStep[] = steps.map((s) => {
-    const eff = effectiveDuration(s, drive);
+export function computeTimeline(event: EventInput, steps: StepInput[]): Timeline {
+  const reasons = skipReasons(steps, event);
+  const out: ComputedStep[] = steps.map((s, i) => {
+    const eff = effectiveDuration(s);
     return {
       ...s,
       start: null,
@@ -98,10 +140,17 @@ export function computeTimeline(event: EventInput, steps: StepInput[], drive: Dr
       effectiveMin: eff.min,
       baseMin: eff.base,
       driveComputed: eff.computed,
-      skipReason: skipReason(s, event),
+      skipReason: reasons[i],
+      moveType: moveType(s),
+      packRole: null,
     };
   });
   const active = out.filter((s) => s.skipReason === null);
+  active.forEach((s, i) => {
+    if (s.kind !== "pack") return;
+    if (active[i + 1] && carriesGear(active[i + 1])) s.packRole = "in";
+    else if (active[i - 1] && carriesGear(active[i - 1])) s.packRole = "out";
+  });
   const warnings: TimelineWarning[] = [];
 
   let anchor = active.findIndex((s) => s.kind === "show");
@@ -141,4 +190,18 @@ export function computeTimeline(event: EventInput, steps: StepInput[], drive: Dr
       : null;
 
   return { steps: out, preload, warnings };
+}
+
+/** Active steps in order. */
+export const activeSteps = (steps: ComputedStep[]) => steps.filter((s) => s.skipReason === null && s.start);
+
+/** The first active band move to the venue (the trip to the gig). */
+export const outboundMove = (steps: ComputedStep[]) =>
+  activeSteps(steps).find((s) => s.moveType === "band" && s.moveTo === "venue") ?? null;
+
+/** The first active band move leaving the venue after the show (the trip back). */
+export function returnMove(steps: ComputedStep[]) {
+  const act = activeSteps(steps);
+  const show = act.findIndex((s) => s.kind === "show");
+  return act.find((s, i) => i > show && s.moveType === "band" && s.moveFrom === "venue") ?? null;
 }

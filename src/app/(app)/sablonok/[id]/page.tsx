@@ -24,7 +24,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/sablonok/
       </p>
       <TemplateForm
         template={template}
-        steps={steps.map(({ kind, label, durationMin, bufferMin }) => ({ kind, label, durationMin, bufferMin }))}
+        steps={steps.map(({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }) => ({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }))}
       />
       <Separator className="my-6" />
       <DeleteForm action={deleteTemplate} id={template.id} confirmText={`Biztosan törlöd: ${template.name}?`} />

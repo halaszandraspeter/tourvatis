@@ -4,7 +4,7 @@ import { DateTile } from "@/components/date-tile";
 import { SectionTitle } from "@/components/section-title";
 import { ACCENTS } from "@/lib/colors";
 import { cn } from "@/lib/utils";
-import { ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, MapPin, Package, Phone } from "lucide-react";
+import { ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, Package, Phone } from "lucide-react";
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
@@ -16,15 +16,15 @@ import { buttonVariants } from "@/components/ui/button";
 import { mapsLink } from "@/lib/google";
 import { getSettings } from "@/lib/settings";
 import { requireMe } from "@/lib/session";
-import { loadEvent, upcomingCutoff, type Board } from "@/lib/events";
+import { loadEvent, upcomingCutoff, type Attendee, type Board } from "@/lib/events";
 import { formatDayLong, formatDayShort, formatTime, now } from "@/lib/time";
-import { TimelineCompact } from "@/components/timeline-compact";
+import { TimelineCompact, type PersonalRow } from "@/components/timeline-compact";
 import { KeyTimes } from "@/components/key-times";
 import type { BoardSeat } from "@/lib/events";
 
-/** The car I'm in on a leg, with my role and who else is in it. */
-function myCar(board: Board, meId: string) {
-  for (const c of board.cars) {
+/** The car I'm in on a move, with my role and who else is in it. */
+function myCar(board: Board | undefined, meId: string) {
+  for (const c of board?.cars ?? []) {
     const driving = c.driver?.personId === meId;
     if (driving || c.passengers.some((p) => p.personId === meId)) {
       const others = [
@@ -37,39 +37,73 @@ function myCar(board: Board, meId: string) {
   return null;
 }
 
-/** The driver's stops: pick-ups on the way there, drop-offs on the way back, in driving order. */
-function StopList({ title, seats, testId }: { title: string; seats: BoardSeat[]; testId: string }) {
-  const stops = seats
-    .filter((p) => p.stop !== "none")
-    .sort((x, y) => (x.at?.getTime() ?? Infinity) - (y.at?.getTime() ?? Infinity));
-  if (!stops.length) return null;
-  return (
-    <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 dark:border-indigo-900 dark:bg-indigo-950/30" data-testid={testId}>
-      <div className="mb-1 text-xs font-medium text-indigo-800 uppercase dark:text-indigo-300">{title}</div>
-      <ol className="flex flex-col gap-1.5 text-sm">
-        {stops.map((p) => (
-          <li key={p.seatId} className="flex gap-2">
-            <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="sm" />
-            <span className="w-12 shrink-0 font-mono font-semibold tabular-nums">{p.at ? formatTime(p.at) : "?"}</span>
-            <div className="min-w-0">
-              <div className="font-medium">{p.name}</div>
-              {p.stop === "home" && p.address ? (
-                <Link
-                  href={mapsLink({ address: p.address })}
-                  target="_blank"
-                  className="flex items-center gap-1 text-muted-foreground underline-offset-2 hover:underline"
-                >
-                  <MapPin className="size-3 shrink-0" /> {p.address}
-                </Link>
-              ) : (
-                <div className="text-muted-foreground">{p.stop === "enroute" ? "útközben" : "nincs cím megadva"}</div>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
+const byTime = (a: BoardSeat, b: BoardSeat) => (a.at?.getTime() ?? Infinity) - (b.at?.getTime() ?? Infinity);
+
+/** My own steps before getting there: leaving home, the pickups I make. */
+function beforeRows(board: Board | undefined, me: Attendee): PersonalRow[] {
+  const mine = myCar(board, me.person.id);
+  if (mine?.driving) {
+    return [
+      { key: "leave", at: mine.car.schedule.start, kind: "leave", label: `Indulás otthonról · te vezetsz (${mine.car.name})` },
+      ...mine.car.passengers
+        .filter((p) => p.stop === "home")
+        .sort(byTime)
+        .map((p): PersonalRow => ({
+          key: `pick-${p.personId}`,
+          at: p.at,
+          kind: "pickup",
+          label: `Felveszed: ${p.name}`,
+          sub: p.address ?? "nincs cím megadva",
+          href: p.address ? mapsLink({ address: p.address }) : null,
+        })),
+    ];
+  }
+  if (mine) {
+    const seat = mine.car.passengers.find((p) => p.personId === me.person.id)!;
+    return [
+      seat.stop === "home"
+        ? { key: "leave", at: seat.at, kind: "pickup", label: `Légy kész: ${mine.car.driver?.name ?? "?"} felvesz`, sub: mine.car.name }
+        : { key: "leave", at: mine.car.schedule.start, kind: "leave", label: `Indulás ${mine.car.driver?.name ?? "?"} autójával`, sub: mine.car.name },
+    ];
+  }
+  if (me.gather?.kind === "self") {
+    return [
+      {
+        key: "leave",
+        at: me.leaveAt,
+        kind: "leave",
+        label: me.ep.goesDirect ? "Indulás otthonról, egyenesen a helyszínre" : "Indulás otthonról",
+        sub: me.gatherNote ?? (me.gather.travelMin != null ? `${me.gather.travelMin} perc saját úton` : null),
+      },
+    ];
+  }
+  return [];
+}
+
+/** My own steps after going home: the drop-offs I make, getting home. */
+function afterRows(board: Board | undefined, me: Attendee): PersonalRow[] {
+  const mine = myCar(board, me.person.id);
+  if (mine?.driving) {
+    return [
+      ...mine.car.passengers
+        .filter((p) => p.stop === "home")
+        .sort(byTime)
+        .map((p): PersonalRow => ({
+          key: `drop-${p.personId}`,
+          at: p.at,
+          kind: "dropoff",
+          label: `Kiteszed: ${p.name}`,
+          sub: p.address ?? "nincs cím megadva",
+          href: p.address ? mapsLink({ address: p.address }) : null,
+        })),
+      { key: "home", at: mine.car.schedule.end, kind: "home", label: `Hazaérsz (${mine.car.name})` },
+    ];
+  }
+  if (mine) return [{ key: "home", at: me.homeAt, kind: "home", label: `Hazaérsz: ${mine.car.driver?.name ?? "?"} hazavisz`, sub: mine.car.name }];
+  if (me.disperse?.kind === "self") {
+    return [{ key: "home", at: me.homeAt, kind: "home", label: "Hazaérsz saját úton", sub: me.disperseNote }];
+  }
+  return [];
 }
 
 export default async function MyDayPage() {
@@ -101,9 +135,21 @@ export default async function MyDayPage() {
   const nextEvent = next ? await loadEvent(next.id) : null;
   const mine = nextEvent?.attendees.find((a) => a.person.id === me.id);
   const going = Boolean(mine?.ep.attending);
-  const out = nextEvent && going ? myCar(nextEvent.boards.out, me.id) : null;
-  const back = nextEvent && going && nextEvent.event.endMode === "return" ? myCar(nextEvent.boards.back, me.id) : null;
-  const bring = nextEvent && going ? nextEvent.boards.out.broughtBy.filter((b) => b.personName === me.name) : [];
+  const boardOf = (step: { id: string } | null | undefined) => (step ? nextEvent?.boards.find((b) => b.stepId === step.id) : undefined);
+  const moves = nextEvent?.moves;
+  const out = nextEvent && going ? myCar(boardOf(moves?.out), me.id) : null;
+  const back = nextEvent && going ? myCar(boardOf(moves?.back), me.id) : null;
+  const bring = nextEvent && going ? nextEvent.boards.flatMap((b) => b.broughtBy).filter((b) => b.personName === me.name) : [];
+  const personal =
+    mine && going
+      ? {
+          before: beforeRows(boardOf(moves?.gather), mine),
+          after: afterRows(boardOf(moves?.disperse), mine),
+          beforeStepId: moves?.gather?.id ?? null,
+          afterStepId: moves?.disperse?.id ?? null,
+        }
+      : undefined;
+  const gatherMine = mine && going ? myCar(boardOf(moves?.gather), me.id) : null;
   const venue = nextEvent?.venue ?? null;
 
   const steps = [
@@ -124,7 +170,7 @@ export default async function MyDayPage() {
       <div>
         <KeyTimes steps={nextEvent.timeline.steps} className="mb-2" />
         <WeatherSummary weather={weather} labelOf={labelOf} />
-        <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={current} weather={weather?.byStep} />
+        <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={current} weather={weather?.byStep} personal={personal} />
       </div>
     );
 
@@ -154,31 +200,30 @@ export default async function MyDayPage() {
               ) : mine.leaveAt ? (
                 <>
                   <div className="text-2xl font-bold text-primary tabular-nums">
-                    {mine.plan.kind === "pickup" ? `Légy kész ${formatTime(mine.leaveAt)}-kor` : `Indulj ${formatTime(mine.leaveAt)}-kor`}
+                    {mine.gather?.kind === "rider" && mine.gather.stop === "home" ? `Légy kész ${formatTime(mine.leaveAt)}-kor` : `Indulj ${formatTime(mine.leaveAt)}-kor`}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {mine.plan.kind === "driver"
-                      ? `Te vezeted: ${mine.car?.plate}${mine.car?.model ? ` (${mine.car.model})` : ""}`
-                      : mine.plan.kind === "pickup"
-                        ? `${mine.car?.driverName ?? "?"} vesz fel: ${mine.car?.plate}`
-                        : `${mine.origin ?? "otthonról"} → ${mine.target?.place === "venue" ? venue?.name ?? "helyszín" : nextEvent.startLabel}${mine.ep.travelMin ? ` · ${mine.ep.travelMin} perc` : ""}${mine.plan.kind === "passenger" ? ` · utána ${mine.car?.plate}` : ""}`}
+                    {mine.gather?.kind === "driver"
+                      ? `Te vezeted: ${gatherMine?.car.name ?? "?"}${gatherMine?.car.model ? ` (${gatherMine.car.model})` : ""}`
+                      : mine.gather?.kind === "rider"
+                        ? `${gatherMine?.car.driver?.name ?? "?"} ${mine.gather.stop === "home" ? "vesz fel" : "autójával"}: ${gatherMine?.car.name ?? "?"}`
+                        : `${mine.origin ?? "otthonról"} → ${mine.ep.goesDirect ? (venue?.name ?? "helyszín") : nextEvent.startLabel}${mine.gather?.kind === "self" && mine.gather.travelMin ? ` · ${mine.gather.travelMin} perc` : ""}`}
+                    {mine.homeAt && <span data-testid="my-home"> · haza kb. {formatTime(mine.homeAt)}</span>}
                   </div>
                 </>
               ) : (
-                <span className="text-sm text-muted-foreground">{mine.ep.travelNote ?? "Még nincs számolt indulási időd."}</span>
+                <span className="text-sm text-muted-foreground">{mine.gatherNote ?? "Még nincs számolt indulási időd."}</span>
               )}
             </div>
           )}
-
-          {out?.driving && <StopList title="Felveszed" seats={out.car.passengers} testId="my-pickups" />}
 
           {going && (out || bring.length > 0) && (
             <div className="flex flex-col gap-1.5 text-sm">
               {out && (
                 <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[out.car.color].border, ACCENTS[out.car.color].soft)} data-testid="my-car-out">
-                  <Avatar kind="car" name={out.car.plate} pictureId={out.car.pictureId} color={out.car.color} size="sm" />
+                  <Avatar kind="car" name={out.car.name} pictureId={out.car.pictureId} color={out.car.color} size="sm" />
                   <div>
-                    <span className="font-medium">Oda: <span className="font-mono">{out.car.plate}</span></span>
+                    <span className="font-medium">Oda: <span className="font-mono">{out.car.name}</span></span>
                     {out.driving ? " · te vezetsz" : ""}
                     {out.others.length > 0 && <span className="text-muted-foreground"> · veled: {out.others.join(", ")}</span>}
                     {out.car.bundles.length > 0 && (
@@ -204,15 +249,14 @@ export default async function MyDayPage() {
 
           {going && back && (
             <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[back.car.color].border, ACCENTS[back.car.color].soft)} data-testid="my-car-back">
-              <Avatar kind="car" name={back.car.plate} pictureId={back.car.pictureId} color={back.car.color} size="sm" />
+              <Avatar kind="car" name={back.car.name} pictureId={back.car.pictureId} color={back.car.color} size="sm" />
               <div>
-                <span className="font-medium">Vissza: <span className="font-mono">{back.car.plate}</span></span>
+                <span className="font-medium">Vissza: <span className="font-mono">{back.car.name}</span></span>
                 {back.driving ? " · te vezetsz" : ""}
                 {back.others.length > 0 && <span className="text-muted-foreground"> · veled: {back.others.join(", ")}</span>}
               </div>
             </div>
           )}
-          {back?.driving && <StopList title="Visszaúton kiteszed" seats={back.car.passengers} testId="my-dropoffs" />}
 
           {venue && (
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">

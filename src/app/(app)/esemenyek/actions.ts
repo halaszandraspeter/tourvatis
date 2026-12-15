@@ -7,9 +7,9 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
 import { addressShape, checkbox, isUuid, optNumber, optText, parseForm } from "@/lib/form-data";
-import { travelModes } from "@/lib/labels";
+import { moveCargos, movePlaces, travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
-import { copyBoardFromEvent, mirrorReturnLeg, removePersonFromLeg } from "@/lib/board";
+import { copyBoardFromEvent, removePersonFromEvent } from "@/lib/board";
 import { logChange, requireAuth } from "@/lib/session";
 import { formatDateTime, formatTime, parseLocalDateTime, resolveNearTime } from "@/lib/time";
 
@@ -71,7 +71,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   // Without a timeline template the day is just the show; steps can be added on the event page.
   const tSteps = templateId
     ? await db.select().from(schema.templateStep).where(eq(schema.templateStep.templateId, templateId)).orderBy(asc(schema.templateStep.sort))
-    : [{ kind: "show" as const, label: "Koncert", durationMin: 60, bufferMin: 0, sort: 0 }];
+    : [{ kind: "show" as const, label: "Koncert", durationMin: 60, bufferMin: 0, sort: 0, moveFrom: null, moveTo: null, cargo: null }];
   const needs = gearTemplateId
     ? await db.select({ bundleId: schema.gearTemplateBundle.bundleId }).from(schema.gearTemplateBundle).where(eq(schema.gearTemplateBundle.templateId, gearTemplateId))
     : previousEventId
@@ -105,6 +105,9 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
         durationMin: s.durationMin,
         bufferMin: s.bufferMin,
         sort: s.sort,
+        moveFrom: s.moveFrom,
+        moveTo: s.moveTo,
+        cargo: s.cargo,
       })),
     );
   }
@@ -249,6 +252,12 @@ const UpdateStep = z.object({
   shownTime: z.string().catch(""),
   computedStart: z.string().catch(""),
   skipped: checkbox,
+  moveFrom: z.enum(movePlaces).optional().catch(undefined),
+  moveTo: z.enum(movePlaces).optional().catch(undefined),
+  cargo: z.enum(moveCargos).optional().catch(undefined),
+  placeAddress: optText,
+  placeLat: optNumber,
+  placeLng: optNumber,
 });
 
 /** Editing the time field pins the step; other fields keep the pin state. */
@@ -267,9 +276,21 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
     if (!pinnedAt) return { error: "Hibás időpont (ÓÓ:PP)" };
   }
 
+  const move =
+    row.step.kind === "move" && v.moveFrom && v.moveTo
+      ? {
+          moveFrom: v.moveFrom,
+          moveTo: v.moveTo,
+          cargo: v.cargo ?? row.step.cargo,
+          placeAddress: v.placeAddress,
+          placeLat: v.placeAddress ? v.placeLat : null,
+          placeLng: v.placeAddress ? v.placeLng : null,
+        }
+      : {};
+  if ("moveFrom" in move && move.moveFrom === move.moveTo) return { error: "Az utazás két vége legyen különböző" };
   await db
     .update(schema.eventStep)
-    .set({ label: v.label, durationMin: v.durationMin, bufferMin: v.bufferMin, skipped: v.skipped, pinnedAt })
+    .set({ label: v.label, durationMin: v.durationMin, bufferMin: v.bufferMin, skipped: v.skipped, pinnedAt, ...move })
     .where(eq(schema.eventStep.id, v.id));
 
   const parts: string[] = [];
@@ -277,6 +298,8 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   if (v.durationMin !== row.step.durationMin) parts.push(`${row.step.durationMin} → ${v.durationMin} perc`);
   if (v.skipped !== row.step.skipped) parts.push(v.skipped ? "kihagyva" : "visszakapcsolva");
   if (v.label !== row.step.label) parts.push(`átnevezve: ${v.label}`);
+  if ("moveFrom" in move && (move.moveFrom !== row.step.moveFrom || move.moveTo !== row.step.moveTo)) parts.push("útvonal módosítva");
+  if ("cargo" in move && move.cargo !== row.step.cargo) parts.push("rakomány módosítva");
   await recomputeEvent(row.event.id);
   if (parts.length) await logChange("event", row.event.id, `${row.event.title} · ${row.step.label}: ${parts.join(", ")}`);
   revalidatePath(`/esemenyek/${row.event.id}`);
@@ -308,13 +331,17 @@ const AddStep = z.object({
   afterStepId: z.uuid("Válaszd ki, melyik lépés után"),
   label: z.string().trim().min(1, "Név kötelező"),
   durationMin: z.coerce.number().int().min(0).max(24 * 60),
+  kind: z.enum(["custom", "pack", "move", "soundcheck"]).catch("custom"),
+  moveFrom: z.enum(movePlaces).catch("practice_room"),
+  moveTo: z.enum(movePlaces).catch("venue"),
 });
 
 export async function addStep(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   await requireAuth();
   const parsed = parseForm(AddStep, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { eventId, afterStepId, label, durationMin } = parsed.data;
+  const { eventId, afterStepId, label, durationMin, kind, moveFrom, moveTo } = parsed.data;
+  if (kind === "move" && moveFrom === moveTo) return { error: "Az utazás két vége legyen különböző" };
   const [after] = await db
     .select()
     .from(schema.eventStep)
@@ -324,7 +351,15 @@ export async function addStep(_prev: ActionResult, fd: FormData): Promise<Action
     .update(schema.eventStep)
     .set({ sort: sql`${schema.eventStep.sort} + 1` })
     .where(and(eq(schema.eventStep.eventId, eventId), gt(schema.eventStep.sort, after.sort)));
-  await db.insert(schema.eventStep).values({ eventId, kind: "custom", label, durationMin, sort: after.sort + 1 });
+  const homes = moveFrom === "homes" || moveTo === "homes";
+  await db.insert(schema.eventStep).values({
+    eventId,
+    kind,
+    label,
+    durationMin,
+    sort: after.sort + 1,
+    ...(kind === "move" ? { moveFrom, moveTo, cargo: homes ? ("people" as const) : ("both" as const), bufferMin: homes ? 0 : 15 } : {}),
+  });
   await recomputeEvent(eventId);
   await logChange("event", eventId, `Új lépés: ${label} (${durationMin} perc), ${after.label} után`);
   revalidatePath(`/esemenyek/${eventId}`);
@@ -375,9 +410,7 @@ export async function updateAttendee(_prev: ActionResult, fd: FormData): Promise
     .where(eq(schema.eventPerson.id, v.id));
   if (!v.attending && row.ep.attending) {
     // Someone who isn't coming can't sit in a car.
-    await removePersonFromLeg(row.event.id, "out", row.person.id);
-    await removePersonFromLeg(row.event.id, "back", row.person.id);
-    if (row.event.returnMode === "mirror") await mirrorReturnLeg(row.event.id);
+    await removePersonFromEvent(row.event.id, row.person.id);
   }
   await recomputeEvent(row.event.id);
 

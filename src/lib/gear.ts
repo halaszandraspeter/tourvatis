@@ -1,5 +1,5 @@
 // Pure gear-location logic. Unit-tested in gear.test.ts.
-import type { ComputedStep } from "./timeline";
+import { activeSteps, carriesGear, type ComputedStep } from "./timeline";
 
 export type Loc =
   | { type: "practice_room" }
@@ -34,54 +34,70 @@ export function locToRow(l: Loc) {
   };
 }
 
-const active = (steps: ComputedStep[], kind: string) => steps.find((s) => s.kind === kind && s.skipReason === null);
+/** When gear goes into the cars of a move: the pack step right before it, the pre-load slot, or the move's start. */
+function loadAt(steps: ComputedStep[], move: ComputedStep, preloadStart: Date | null): Date | null {
+  const act = activeSteps(steps);
+  const i = act.indexOf(move);
+  const prev = act[i - 1];
+  if (prev?.kind === "pack") return prev.start;
+  const firstBand = act.find((s) => s.moveType === "band");
+  if (preloadStart && move === firstBand) return preloadStart;
+  return move.start;
+}
 
-/** When gear goes into the cars: the pre-load slot, else the load step, else the first active step. */
-export function loadTime(steps: ComputedStep[], preloadStart: Date | null): Date | null {
-  return preloadStart ?? active(steps, "load")?.start ?? steps.find((s) => s.start && s.skipReason === null)?.start ?? null;
+/** When gear comes out of the cars after a move: the pack step right after it, else the move's end. */
+function unloadAt(steps: ComputedStep[], move: ComputedStep): Date | null {
+  const act = activeSteps(steps);
+  const next = act[act.indexOf(move) + 1];
+  return next?.kind === "pack" ? next.start : move.end;
+}
+
+/** When this event first puts gear into the cars (for projecting where gear is before it). */
+export function loadTime(steps: ComputedStep[], preloadStart: Date | null, gearMoves?: Set<string>): Date | null {
+  const first = activeSteps(steps).find((s) => carriesGear(s) && (!gearMoves || gearMoves.has(s.id)));
+  if (first) return loadAt(steps, first, preloadStart);
+  return preloadStart ?? activeSteps(steps)[0]?.start ?? null;
 }
 
 export type EventGearInput = {
   eventId: string;
   steps: ComputedStep[];
   preloadStart: Date | null;
-  endMode: "return" | "continue";
-  /** bundleId → carId (master car id) on the outbound / return board. */
-  outCar: Map<string, string>;
-  backCar: Map<string, string>;
+  /** move stepId → (bundleId → master carId) */
+  byMove: Map<string, Map<string, string>>;
   /** Where each bundle lives (practice room or a member's home). */
   home: Map<string, Loc>;
 };
 
 /**
- * Moves implied by one event:
- * - load (or pre-load): into the outbound car,
- * - load-out at the venue: into the return car (if it changes car),
- * - unload at the practice room: back home. Skipped unload or "continue" → it stays in the car.
+ * Moves implied by one event, move by move:
+ * - before a move carrying gear: into its car (at the pack step before it, or the pre-load slot),
+ * - after a move ending at the practice room or at homes: back where it lives (at the pack step after it).
+ * Moves to the venue (or a skipped return on "continue" days) leave it in the car.
  */
 export function eventMoves(e: EventGearInput): Move[] {
   const moves: Move[] = [];
-  const load = loadTime(e.steps, e.preloadStart);
-  if (load) {
-    for (const [bundleId, carId] of e.outCar) {
-      moves.push({ bundleId, at: load, to: { type: "car", carId }, eventId: e.eventId, note: e.preloadStart ? "Előpakolás" : "Bepakolás" });
-    }
-  }
-  if (e.endMode === "continue") return moves;
-
-  const loadOut = active(e.steps, "load_out")?.start ?? null;
-  if (loadOut) {
-    for (const [bundleId, carId] of e.backCar) {
-      if (e.outCar.get(bundleId) !== carId) {
-        moves.push({ bundleId, at: loadOut, to: { type: "car", carId }, eventId: e.eventId, note: "Bontás" });
+  const inCar = new Map<string, string>();
+  for (const step of activeSteps(e.steps)) {
+    const cars = e.byMove.get(step.id);
+    if (!cars?.size || !carriesGear(step)) continue;
+    const load = loadAt(e.steps, step, e.preloadStart);
+    if (load) {
+      for (const [bundleId, carId] of cars) {
+        if (inCar.get(bundleId) === carId) continue;
+        const note = inCar.has(bundleId) ? "Átpakolás" : e.preloadStart && load === e.preloadStart ? "Előpakolás" : "Bepakolás";
+        moves.push({ bundleId, at: load, to: { type: "car", carId }, eventId: e.eventId, note });
+        inCar.set(bundleId, carId);
       }
     }
-  }
-  const unload = active(e.steps, "unload")?.start ?? null;
-  if (unload) {
-    for (const bundleId of e.backCar.keys()) {
-      const home = e.home.get(bundleId) ?? { type: "practice_room" as const };
-      moves.push({ bundleId, at: unload, to: home, eventId: e.eventId, note: "Kipakolás" });
+    if (step.moveTo === "practice_room" || step.moveTo === "homes") {
+      const unload = unloadAt(e.steps, step);
+      if (!unload) continue;
+      for (const bundleId of cars.keys()) {
+        const home = e.home.get(bundleId) ?? { type: "practice_room" as const };
+        moves.push({ bundleId, at: unload, to: home, eventId: e.eventId, note: "Kipakolás" });
+        inCar.delete(bundleId);
+      }
     }
   }
   return moves;

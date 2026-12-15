@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTimeline, type EventInput, type StepInput, type StepKind } from "./timeline";
+import { computeTimeline, stepLabel, type EventInput, type StepInput, type StepKind } from "./timeline";
 import { formatTime, parseLocalDateTime, resolveNearTime } from "./time";
 
 const at = (s: string) => parseLocalDateTime(s)!;
@@ -14,6 +14,9 @@ const step = (kind: StepKind, durationMin: number, extra: Partial<StepInput> = {
   skipped: false,
   ...extra,
 });
+const move = (label: string, from: StepInput["moveFrom"], to: StepInput["moveTo"], durationMin: number, extra: Partial<StepInput> = {}) =>
+  step("move", durationMin, { label, moveFrom: from, moveTo: to, cargo: from === "homes" || to === "homes" ? "people" : "both", ...extra });
+const pack = (durationMin: number, extra: Partial<StepInput> = {}) => step("pack", durationMin, { label: "Pakolás", ...extra });
 const event = (extra: Partial<EventInput> = {}): EventInput => ({
   showStart: at("2026-12-20T20:00"),
   endMode: "return",
@@ -22,87 +25,88 @@ const event = (extra: Partial<EventInput> = {}): EventInput => ({
   ...extra,
 });
 const times = (t: ReturnType<typeof computeTimeline>) =>
-  t.steps.map((s) => `${s.kind} ${s.start ? formatTime(s.start) : "-"}`);
+  t.steps.map((s) => `${stepLabel(s)} ${s.start ? formatTime(s.start) : "-"}`);
 
 const standard = () => [
-  step("meet", 15),
-  step("load", 30),
-  step("drive_out", 60, { bufferMin: 15 }),
-  step("load_in", 30),
+  move("Gyülekezés", "homes", "practice_room", 15),
+  pack(30),
+  move("Oda", "practice_room", "venue", 60, { bufferMin: 15 }),
+  pack(30),
   step("soundcheck", 45),
   step("custom", 60),
   step("show", 60),
-  step("load_out", 30),
-  step("drive_back", 60, { bufferMin: 15 }),
-  step("unload", 30),
-  step("finish", 0),
+  pack(30),
+  move("Vissza", "venue", "practice_room", 60, { bufferMin: 15 }),
+  pack(30),
+  move("Hazaindulás", "practice_room", "homes", 0),
 ];
 
 describe("computeTimeline", () => {
   it("chains backwards and forwards from the show start", () => {
     const t = computeTimeline(event(), standard());
     expect(times(t)).toEqual([
-      "meet 15:45",
-      "load 16:00",
-      "drive_out 16:30", // 60 + 15 buffer
-      "load_in 17:45",
+      "Gyülekezés 15:45",
+      "Bepakolás 16:00",
+      "Oda 16:30", // 60 + 15 buffer
+      "Kipakolás 17:45",
       "soundcheck 18:15",
       "custom 19:00",
       "show 20:00",
-      "load_out 21:00",
-      "drive_back 21:30",
-      "unload 22:45",
-      "finish 23:15",
+      "Bepakolás 21:00",
+      "Vissza 21:30",
+      "Kipakolás 22:45",
+      "Hazaindulás 23:15",
     ]);
     expect(t.warnings).toEqual([]);
+    expect(t.steps.map((s) => s.moveType).filter(Boolean)).toEqual(["gather", "band", "band", "disperse"]);
   });
 
-  it("uses computed drive time plus buffer, rounded up to 5 minutes", () => {
-    const t = computeTimeline(event(), [step("drive_out", 999, { bufferMin: 10 }), step("show", 60)], { out: 47 });
+  it("names generic pack steps by what they do, keeps custom names", () => {
+    const t = computeTimeline(event(), [pack(10), move("Oda", "practice_room", "venue", 30), pack(10, { label: "Behordás" }), step("show", 60)]);
+    expect(t.steps.map(stepLabel)).toEqual(["Bepakolás", "Oda", "Behordás", "show"]);
+    expect(t.steps[2].packRole).toBe("out");
+  });
+
+  it("uses computed travel time plus buffer, rounded up to 5 minutes (band moves only)", () => {
+    const t = computeTimeline(event(), [move("Oda", "practice_room", "venue", 999, { bufferMin: 10, computedMin: 47 }), step("show", 60)]);
     expect(t.steps[0].effectiveMin).toBe(60); // 47 + 10 = 57 → 60
     expect(t.steps[0].driveComputed).toBe(true);
     expect(formatTime(t.steps[0].start!)).toBe("19:00");
+    const homes = computeTimeline(event(), [move("Gyülekezés", "homes", "practice_room", 15, { bufferMin: 10, computedMin: 99 }), step("show", 60)]);
+    expect(homes.steps[0].effectiveMin).toBe(15);
   });
 
   it("a pinned step before the show restarts the backward chain", () => {
-    const steps = [step("meet", 15), step("load", 30), step("soundcheck", 30), step("show", 60)];
-    steps[1].pinnedAt = at("2026-12-20T18:00"); // load pinned earlier than computed 18:30
+    const steps = [move("Gy", "homes", "practice_room", 15), pack(30), step("soundcheck", 30), step("show", 60)];
+    steps[1].pinnedAt = at("2026-12-20T18:00"); // pinned earlier than computed 18:30
     const t = computeTimeline(event(), steps);
-    expect(times(t)).toEqual(["meet 17:45", "load 18:00", "soundcheck 19:30", "show 20:00"]);
+    expect(times(t)).toEqual(["Gy 17:45", "Pakolás 18:00", "soundcheck 19:30", "show 20:00"]);
     expect(t.warnings).toEqual([{ type: "gap", stepId: steps[1].id, nextStepId: steps[2].id, minutes: 60 }]);
   });
 
   it("a pinned step after the show restarts the forward chain and flags overlaps", () => {
-    const steps = [step("show", 60), step("load_out", 30), step("finish", 0)];
+    const steps = [step("show", 60), pack(30), move("Haza", "practice_room", "homes", 0)];
     steps[1].pinnedAt = at("2026-12-20T20:45"); // before the show ends
     const t = computeTimeline(event(), steps);
-    expect(times(t)).toEqual(["show 20:00", "load_out 20:45", "finish 21:15"]);
+    expect(times(t)).toEqual(["show 20:00", "Pakolás 20:45", "Haza 21:15"]);
     expect(t.warnings).toEqual([{ type: "overlap", stepId: steps[0].id, nextStepId: steps[1].id, minutes: 15 }]);
   });
 
   it("recalculates unpinned steps when the show moves, pinned ones stay", () => {
-    const steps = [step("meet", 15), step("soundcheck", 30), step("show", 60)];
+    const steps = [move("Gy", "homes", "practice_room", 15), step("soundcheck", 30), step("show", 60)];
     steps[0].pinnedAt = at("2026-12-20T17:00");
     const t = computeTimeline(event({ showStart: at("2026-12-20T21:00") }), steps);
-    expect(times(t)).toEqual(["meet 17:00", "soundcheck 20:30", "show 21:00"]);
+    expect(times(t)).toEqual(["Gy 17:00", "soundcheck 20:30", "show 21:00"]);
   });
 
   it("skips manual, preload and continue steps without consuming time", () => {
     const steps = standard();
     steps[5].skipped = true; // custom
-    const t = computeTimeline(
-      event({ preloadStart: at("2026-12-19T19:00"), preloadDurationMin: 45, endMode: "continue" }),
-      steps,
-    );
-    const byKind = Object.fromEntries(t.steps.map((s) => [s.kind, s]));
-    expect(byKind.load.skipReason).toBe("preload");
-    expect(byKind.custom.skipReason).toBe("manual");
-    expect(byKind.drive_back.skipReason).toBe("continue");
-    expect(byKind.unload.skipReason).toBe("continue");
-    expect(byKind.load.start).toBeNull();
-    expect(formatTime(byKind.soundcheck.start!)).toBe("19:15");
-    expect(formatTime(byKind.meet.start!)).toBe("17:15"); // load skipped → meet directly before drive
-    expect(formatTime(byKind.finish.start!)).toBe("21:30"); // right after load_out
+    const t = computeTimeline(event({ preloadStart: at("2026-12-19T19:00"), preloadDurationMin: 45, endMode: "continue" }), steps);
+    const r = t.steps.map((s) => s.skipReason);
+    expect(r).toEqual([null, "preload", null, null, null, "manual", null, null, "continue", "continue", "continue"]);
+    expect(formatTime(t.steps[4].start!)).toBe("19:15"); // soundcheck
+    expect(formatTime(t.steps[0].start!)).toBe("17:15"); // packing skipped → gathering right before leaving
     expect(t.preload).toEqual({ start: at("2026-12-19T19:00"), end: at("2026-12-19T19:45") });
   });
 
@@ -112,9 +116,9 @@ describe("computeTimeline", () => {
   });
 
   it("warns when there is no show step and anchors on the first step", () => {
-    const t = computeTimeline(event(), [step("meet", 15), step("finish", 0)]);
+    const t = computeTimeline(event(), [move("Gy", "homes", "practice_room", 15), move("Haza", "practice_room", "homes", 0)]);
     expect(t.warnings).toContainEqual({ type: "no_show" });
-    expect(times(t)).toEqual(["meet 20:00", "finish 20:15"]);
+    expect(times(t)).toEqual(["Gy 20:00", "Haza 20:15"]);
   });
 });
 
@@ -133,13 +137,12 @@ describe("time helpers", () => {
 });
 
 describe("chained start", () => {
-  it("skips packing when the day starts away from the practice room", () => {
+  it("skips getting there and packing when the day starts away from the practice room", () => {
     const t = computeTimeline(event({ startMode: "previous_event" }), standard());
-    expect(t.steps.find((s) => s.kind === "load")?.skipReason).toBe("chained");
-    // meet = drive start − 15, no packing slot in between
-    expect(times(t)[0]).toBe("meet 16:15");
+    expect(t.steps.slice(0, 2).map((s) => s.skipReason)).toEqual(["chained", "chained"]);
+    expect(times(t)[2]).toBe("Oda 16:30");
     const normal = computeTimeline(event({ startMode: "practice_room" }), standard());
-    expect(normal.steps.find((s) => s.kind === "load")?.skipReason).toBeNull();
+    expect(normal.steps[1].skipReason).toBeNull();
   });
 });
 

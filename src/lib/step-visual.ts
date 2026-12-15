@@ -1,11 +1,12 @@
 import {
-  Cable,
   Car,
   CircleDot,
-  Flag,
   Guitar,
+  House,
+  Package,
   PackageMinus,
   PackagePlus,
+  Truck,
   Users,
   Volume2,
   type LucideIcon,
@@ -14,18 +15,30 @@ import type { StepKind } from "./timeline";
 
 /** One icon per step type, so the activity is recognisable without reading the label. */
 export const stepIcon: Record<StepKind, LucideIcon> = {
-  meet: Users,
-  load: PackagePlus,
-  drive_out: Car,
-  load_in: Cable,
+  move: Car,
+  pack: Package,
   soundcheck: Volume2,
   show: Guitar,
-  load_out: Cable,
-  drive_back: Car,
-  unload: PackageMinus,
-  finish: Flag,
   custom: CircleDot,
 };
+
+/** The icon of a concrete step: moves by direction and cargo, packing by loading / unloading. */
+export function iconOf(step: {
+  kind: StepKind;
+  moveFrom?: string | null;
+  moveTo?: string | null;
+  cargo?: string | null;
+  packRole?: "in" | "out" | null;
+}): LucideIcon {
+  if (step.kind === "move") {
+    if (step.moveFrom === "homes") return Users;
+    if (step.moveTo === "homes") return House;
+    if (step.cargo === "gear") return Truck;
+    return Car;
+  }
+  if (step.kind === "pack") return step.packRole === "in" ? PackagePlus : step.packRole === "out" ? PackageMinus : Package;
+  return stepIcon[step.kind];
+}
 
 export type StepStatus = "past" | "now" | "future";
 
