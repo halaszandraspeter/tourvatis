@@ -11,11 +11,11 @@ export const metadata: Metadata = {
   description: "A zenekar turnébeosztása",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, colorScheme: "dark", themeColor: "#0a0a0a" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="hu" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="hu" className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         {children}
         <Analytics />
