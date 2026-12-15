@@ -9,6 +9,8 @@ import { stepIcon, type StepStatus } from "@/lib/step-visual";
 import { isDrive, type ComputedStep } from "@/lib/timeline";
 import { formatDuration, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { WeatherChip } from "@/components/weather";
+import type { WeatherSlot } from "@/lib/weather-core";
 import { deleteStep, unpinStep, updateStep } from "../actions";
 
 /** Edit form of one step (opens under the card / travel arrow). */
@@ -75,7 +77,7 @@ function StepEditForm({ step }: { step: ComputedStep }) {
 const TIME_COL = "w-14 shrink-0 text-right";
 
 /** An activity at one place: a card with icon, start–end and duration. */
-export function StepCard({ step, status }: { step: ComputedStep; status: StepStatus | null }) {
+export function StepCard({ step, status, weather }: { step: ComputedStep; status: StepStatus | null; weather?: WeatherSlot }) {
   const skipped = step.skipReason !== null;
   const isShow = step.kind === "show";
   const a = phaseAccent(step.kind);
@@ -108,6 +110,7 @@ export function StepCard({ step, status }: { step: ComputedStep; status: StepSta
           </span>
           <span className={cn("min-w-0 flex-1", isShow && "font-semibold", skipped && "line-through")}>{step.label}</span>
           {status === "now" && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Most</span>}
+          {weather && !skipped && <WeatherChip slot={weather} />}
           {step.pinnedAt && !skipped && <Pin className="size-4 text-orange-600 dark:text-orange-400" aria-label="Kézzel rögzítve" />}
           <span className="shrink-0 text-sm text-muted-foreground">
             {skipped ? skipReasonLabel[step.skipReason!] : step.effectiveMin > 0 ? formatDuration(step.effectiveMin) : ""}
@@ -123,7 +126,20 @@ export function StepCard({ step, status }: { step: ComputedStep; status: StepSta
 }
 
 /** Travel between two places: an arrow with a car, the departure time and where it goes. */
-export function DriveConnector({ step, from, to, status }: { step: ComputedStep; from: string; to: string; status: StepStatus | null }) {
+export function DriveConnector({
+  step,
+  from,
+  to,
+  status,
+  weather,
+}: {
+  step: ComputedStep;
+  from: string;
+  to: string;
+  status: StepStatus | null;
+  /** forecast at the destination on arrival */
+  weather?: WeatherSlot;
+}) {
   const skipped = step.skipReason !== null;
   return (
     <li data-step={step.kind} data-label={step.label} data-time={step.start ? formatTime(step.start) : "–"} data-status={status ?? undefined}>
@@ -166,6 +182,7 @@ export function DriveConnector({ step, from, to, status }: { step: ComputedStep;
                 <span>
                   <span className="font-medium">→ {to}</span>
                   {step.end && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
+                  {weather && <WeatherChip slot={weather} className="ml-1.5 align-middle" />}
                   {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
                 </span>
                 <span className="text-xs text-muted-foreground">

@@ -3,13 +3,17 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GoogleApiError } from "./google";
 import {
+  changedOnly,
   DAILY_HORIZON_D,
   HOURLY_HORIZON_H,
   parseDays,
   parseHours,
   pickSlot,
+  weatherFlags,
+  weatherMoments,
   type GDay,
   type GHour,
+  type WeatherPlace,
   type WeatherSlot,
 } from "./weather-core";
 
@@ -118,4 +122,62 @@ export async function forecastAt(pos: Pos, times: Date[]): Promise<WeatherAt[]> 
     const slot = pickSlot([...hours, ...days], t);
     return slot ? { slot } : { status: "none" };
   });
+}
+
+export type TimelineWeather = {
+  /** forecast per step id, only where it changes from the step before */
+  byStep: Map<string, WeatherSlot>;
+  /** steps whose forecast carries a warning (rain, storm, wind, frost), in time order */
+  warnings: { stepId: string; at: Date; flags: string[] }[];
+  /** shown instead when there is nothing to show yet (too far ahead, API error) */
+  note: string | null;
+};
+
+type MomentStep = Parameters<typeof weatherMoments>[0][number];
+
+/** Forecast for every step of the day at the place it happens (start point, venue, practice room). */
+export async function timelineWeather(
+  steps: MomentStep[],
+  places: Record<WeatherPlace, Pos | null>,
+): Promise<TimelineWeather | null> {
+  if (!weatherEnabled()) return null;
+  const moments = weatherMoments(steps).filter((m) => places[m.place]);
+  if (!moments.length) return null;
+  const slots: (WeatherSlot | null)[] = moments.map(() => null);
+  let far = false;
+  try {
+    for (const place of ["start", "venue", "home"] as const) {
+      const idx = moments.flatMap((m, i) => (m.place === place ? [i] : []));
+      if (!idx.length) continue;
+      const res = await forecastAt(places[place]!, idx.map((i) => moments[i].at));
+      res.forEach((r, j) => {
+        if ("slot" in r) slots[idx[j]] = r.slot;
+        else if (r.status === "too_far") far = true;
+      });
+    }
+  } catch (e) {
+    console.error(e);
+    return { byStep: new Map(), warnings: [], note: `Időjárás: ${e instanceof GoogleApiError ? e.message : "nem sikerült lekérni"}` };
+  }
+  const warnings = moments.flatMap((m, i) => {
+    const flags = slots[i] ? weatherFlags(slots[i]) : [];
+    return flags.length ? [{ stepId: m.stepId, at: m.at, flags }] : [];
+  });
+  const none = slots.every((s) => !s);
+  return {
+    byStep: changedOnly(moments, slots),
+    warnings,
+    note: none && far ? "Időjárás: az előrejelzés kb. 10 nappal előtte jelenik meg." : null,
+  };
+}
+
+const pos = (lat: number | null | undefined, lng: number | null | undefined) => (lat != null && lng != null ? { lat, lng } : null);
+
+/** The three places of a gig day, as coordinates for the forecast. */
+export function weatherPlaces(
+  start: { pos: Pos | null },
+  venue: { lat: number | null; lng: number | null } | null,
+  settings: { practiceRoomLat: number | null; practiceRoomLng: number | null },
+): Record<WeatherPlace, Pos | null> {
+  return { start: start.pos, venue: pos(venue?.lat, venue?.lng), home: pos(settings.practiceRoomLat, settings.practiceRoomLng) };
 }

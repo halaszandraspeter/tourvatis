@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { AlertTriangle, Coffee, MapPin } from "lucide-react";
 import { stepStatus } from "@/lib/step-visual";
 import { isDrive, type ComputedStep, type TimelineWarning } from "@/lib/timeline";
+import type { WeatherSlot } from "@/lib/weather-core";
 import { formatDayLong, formatDuration, sameLocalDay } from "@/lib/time";
 import { DriveConnector, StepCard } from "./step-row";
 
@@ -23,6 +24,7 @@ export function TimelineView({
   startPlace,
   venueName,
   now,
+  weather,
 }: {
   steps: ComputedStep[];
   warnings: TimelineWarning[];
@@ -30,6 +32,8 @@ export function TimelineView({
   startPlace: string;
   venueName: string;
   now: Date;
+  /** forecast per step id (only where it changes) */
+  weather?: Map<string, WeatherSlot> | null;
 }) {
   const after = new Map(warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, w] as const])));
   // Walk the day once: where we are before each travel step, and where the date changes.
@@ -55,11 +59,11 @@ export function TimelineView({
             {dayHeader && <li className="pt-2 pl-[4.25rem] text-xs font-medium text-muted-foreground capitalize">{formatDayLong(dayHeader)}</li>}
             {to ? (
               <>
-                <DriveConnector step={s} from={from} to={to} status={status} />
+                <DriveConnector step={s} from={from} to={to} status={status} weather={weather?.get(s.id)} />
                 {s.skipReason === null && <PlaceHeader name={to} />}
               </>
             ) : (
-              <StepCard step={s} status={status} />
+              <StepCard step={s} status={status} weather={weather?.get(s.id)} />
             )}
             {w?.type === "gap" && (
               <li className="flex items-center gap-3 px-3 text-xs text-muted-foreground" data-testid="gap">

@@ -8,7 +8,9 @@ import { ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLin
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
-import { VenueWeather } from "@/components/weather";
+import { Suspense } from "react";
+import { WeatherSummary, WithWeather } from "@/components/weather";
+import { weatherPlaces, type TimelineWeather } from "@/lib/weather";
 import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { mapsLink } from "@/lib/google";
@@ -101,8 +103,6 @@ export default async function MyDayPage() {
   const out = nextEvent && going ? myCar(nextEvent.boards.out, me.id) : null;
   const back = nextEvent && going && nextEvent.event.endMode === "return" ? myCar(nextEvent.boards.back, me.id) : null;
   const bring = nextEvent && going ? nextEvent.boards.out.broughtBy.filter((b) => b.personName === me.name) : [];
-  const active = nextEvent?.timeline.steps.filter((s) => s.start && s.skipReason === null) ?? [];
-  const dayEnd = active.at(-1)?.end ?? null;
   const venue = nextEvent?.venue ?? null;
 
   const steps = [
@@ -115,6 +115,16 @@ export default async function MyDayPage() {
     { done: templates.n > 0, href: "/sablonok", label: `Koncertnap-sablon (${templates.n})` },
   ];
   const setupDone = steps.every((s) => s.done);
+  const current = now();
+  const labelOf = (id: string) => nextEvent?.timeline.steps.find((s) => s.id === id)?.label ?? "?";
+  /** Napom's run sheet; drawn at once without weather, then again when the forecast has arrived. */
+  const runSheet = (weather: TimelineWeather | null) =>
+    nextEvent && (
+      <div>
+        <WeatherSummary weather={weather} labelOf={labelOf} />
+        <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={current} weather={weather?.byStep} />
+      </div>
+    );
 
   return (
     <>
@@ -159,9 +169,8 @@ export default async function MyDayPage() {
           )}
 
           {out?.driving && <StopList title="Felveszed" seats={out.car.passengers} testId="my-pickups" />}
-          {back?.driving && <StopList title="Visszaúton kiteszed" seats={back.car.passengers} testId="my-dropoffs" />}
 
-          {going && (out || back || bring.length > 0) && (
+          {going && (out || bring.length > 0) && (
             <div className="flex flex-col gap-1.5 text-sm">
               {out && (
                 <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[out.car.color].border, ACCENTS[out.car.color].soft)} data-testid="my-car-out">
@@ -176,16 +185,6 @@ export default async function MyDayPage() {
                   </div>
                 </div>
               )}
-              {back && (
-                <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[back.car.color].border, ACCENTS[back.car.color].soft)} data-testid="my-car-back">
-                  <Avatar kind="car" name={back.car.plate} pictureId={back.car.pictureId} color={back.car.color} size="sm" />
-                  <div>
-                    <span className="font-medium">Vissza: <span className="font-mono">{back.car.plate}</span></span>
-                    {back.driving ? " · te vezetsz" : ""}
-                    {back.others.length > 0 && <span className="text-muted-foreground"> · veled: {back.others.join(", ")}</span>}
-                  </div>
-                </div>
-              )}
               {bring.length > 0 && (
                 <div className="flex gap-2 rounded-lg border-l-4 border-amber-400 bg-amber-50 p-2 dark:border-amber-700 dark:bg-amber-950/40">
                   <Package className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
@@ -195,15 +194,23 @@ export default async function MyDayPage() {
             </div>
           )}
 
-          <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={now()} />
-          {dayEnd && (
-            <div className="text-sm" data-testid="day-end">
-              <span className="font-medium">Várható vége:</span> {formatTime(dayEnd)}
-              {nextEvent.event.endMode === "continue" && <span className="text-muted-foreground"> (tovább megyünk, a cucc az autókban marad)</span>}
+          <Suspense fallback={runSheet(null)}>
+            <WithWeather steps={nextEvent.timeline.steps} places={weatherPlaces(nextEvent.start, venue, settings)}>
+              {runSheet}
+            </WithWeather>
+          </Suspense>
+
+          {going && back && (
+            <div className={cn("flex gap-2 rounded-lg border-l-4 p-2", ACCENTS[back.car.color].border, ACCENTS[back.car.color].soft)} data-testid="my-car-back">
+              <Avatar kind="car" name={back.car.plate} pictureId={back.car.pictureId} color={back.car.color} size="sm" />
+              <div>
+                <span className="font-medium">Vissza: <span className="font-mono">{back.car.plate}</span></span>
+                {back.driving ? " · te vezetsz" : ""}
+                {back.others.length > 0 && <span className="text-muted-foreground"> · veled: {back.others.join(", ")}</span>}
+              </div>
             </div>
           )}
-
-          <VenueWeather venue={venue} steps={nextEvent.timeline.steps} />
+          {back?.driving && <StopList title="Visszaúton kiteszed" seats={back.car.passengers} testId="my-dropoffs" />}
 
           {venue && (
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">

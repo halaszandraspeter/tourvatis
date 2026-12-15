@@ -101,3 +101,45 @@ export function weatherFlags(s: WeatherSlot): string[] {
   if (s.temp != null && s.temp <= 0) f.push("fagy");
   return f;
 }
+
+/** Where the band is during a step: the start point, the venue, or back at the practice room. */
+export type WeatherPlace = "start" | "venue" | "home";
+export type WeatherMoment = { stepId: string; place: WeatherPlace; at: Date };
+
+type MomentStep = { id: string; kind: string; start: Date | null; end: Date | null; skipReason: unknown };
+
+/**
+ * One moment per step: its start at the place it happens. A travel step gets the weather at its
+ * destination on arrival. Skipped steps and steps without a time get none.
+ */
+export function weatherMoments(steps: MomentStep[]): WeatherMoment[] {
+  const out: WeatherMoment[] = [];
+  let place: WeatherPlace = "start";
+  for (const s of steps) {
+    if (s.skipReason !== null || !s.start) continue;
+    if (s.kind === "drive_out" || s.kind === "drive_back") {
+      place = s.kind === "drive_out" ? "venue" : "home";
+      if (s.end) out.push({ stepId: s.id, place, at: s.end });
+      continue;
+    }
+    out.push({ stepId: s.id, place, at: s.start });
+  }
+  return out;
+}
+
+/**
+ * Keep a forecast only where it changes: the same forecast slot at the same place as the step
+ * before is not repeated, so the run sheet stays calm.
+ */
+export function changedOnly(moments: WeatherMoment[], slots: (WeatherSlot | null)[]): Map<string, WeatherSlot> {
+  const out = new Map<string, WeatherSlot>();
+  let last = "";
+  moments.forEach((m, i) => {
+    const s = slots[i];
+    if (!s) return;
+    const key = `${m.place}|${s.start}|${s.kind}`;
+    if (key !== last) out.set(m.stepId, s);
+    last = key;
+  });
+  return out;
+}

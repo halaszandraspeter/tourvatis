@@ -4,9 +4,21 @@ import { stepIcon, stepStatus } from "@/lib/step-visual";
 import { isDrive, type ComputedStep } from "@/lib/timeline";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { WeatherChip } from "@/components/weather";
+import type { WeatherSlot } from "@/lib/weather-core";
 
 /** Short run sheet for Napom: icon + time per step, travel as "→ place" with a car. */
-export function TimelineCompact({ steps, venueName, now }: { steps: ComputedStep[]; venueName: string; now: Date }) {
+export function TimelineCompact({
+  steps,
+  venueName,
+  now,
+  weather,
+}: {
+  steps: ComputedStep[];
+  venueName: string;
+  now: Date;
+  weather?: Map<string, WeatherSlot> | null;
+}) {
   const active = steps.filter((s) => s.start && s.skipReason === null);
   return (
     <ol className="flex flex-col gap-1 text-sm" data-testid="timeline-compact">
@@ -20,11 +32,12 @@ export function TimelineCompact({ steps, venueName, now }: { steps: ComputedStep
               <span className="flex size-6 items-center justify-center rounded-full bg-sky-600 text-white" aria-hidden>
                 <Car className="size-3.5" />
               </span>
-              <span className="flex items-center gap-1">
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                 indulás <ArrowRight className="size-3.5" aria-hidden /> <span className="font-medium">{to}</span>
                 {s.end && <span className="text-muted-foreground">(érk. {formatTime(s.end)})</span>}
               </span>
               {status === "now" && <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">úton</span>}
+              {weather?.get(s.id) && <WeatherChip slot={weather.get(s.id)!} />}
             </li>
           );
         }
@@ -38,6 +51,7 @@ export function TimelineCompact({ steps, venueName, now }: { steps: ComputedStep
             </span>
             <span className="min-w-0 flex-1 truncate">{s.label}</span>
             {status === "now" && <span className="rounded-full bg-primary px-2 text-xs font-medium text-primary-foreground">most</span>}
+            {weather?.get(s.id) && <WeatherChip slot={weather.get(s.id)!} className="font-normal" />}
           </li>
         );
       })}

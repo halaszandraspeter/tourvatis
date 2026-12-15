@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import { Clock, History } from "lucide-react";
 import { SectionTitle } from "@/components/section-title";
 import Link from "next/link";
@@ -9,7 +9,9 @@ import { db, schema } from "@/db";
 import { AddressInput } from "@/components/address-input";
 import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
-import { VenueWeather } from "@/components/weather";
+import { WeatherSummary, WithWeather } from "@/components/weather";
+import { weatherPlaces } from "@/lib/weather";
+import type { TimelineWeather } from "@/lib/weather";
 import { AutoSaveForm } from "@/components/autosave-form";
 import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
@@ -71,6 +73,21 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         ? `${w.minutes} perc üresjárat „${label(w.stepId)}” után.`
         : "Nincs „Koncert” lépés, az első lépéstől számolunk.";
   const overlaps = timeline.warnings.filter((w) => w.type !== "gap");
+  const current = now();
+  /** The run sheet; drawn at once without weather, then again when the forecast has arrived. */
+  const runSheet = (weather: TimelineWeather | null) => (
+    <>
+      <WeatherSummary weather={weather} labelOf={label} />
+      <TimelineView
+        steps={timeline.steps}
+        warnings={timeline.warnings}
+        startPlace={startLabel === "próbaterem" ? "Próbaterem" : startLabel}
+        venueName={venue?.name ?? "Helyszín"}
+        now={current}
+        weather={weather?.byStep}
+      />
+    </>
+  );
 
   return (
     <div className="max-w-2xl">
@@ -106,7 +123,6 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         )}
         <ParkingInfo event={event} venue={venue} />
         {event.notes && <div className="whitespace-pre-line">{event.notes}</div>}
-        <VenueWeather venue={venue} steps={timeline.steps} className="border-t pt-2" />
         {(start.mode !== "practice_room" || next.length > 0) && (
           <div className="flex flex-col gap-1 border-t pt-2" data-testid="chain">
             {start.mode === "previous_event" && previous && (
@@ -168,13 +184,11 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <span className="ml-2">Előpakolás a próbateremben</span>
         </div>
       )}
-      <TimelineView
-        steps={timeline.steps}
-        warnings={timeline.warnings}
-        startPlace={startLabel === "próbaterem" ? "Próbaterem" : startLabel}
-        venueName={venue?.name ?? "Helyszín"}
-        now={now()}
-      />
+      <Suspense fallback={runSheet(null)}>
+        <WithWeather steps={timeline.steps} places={weatherPlaces(start, venue, settings)}>
+          {runSheet}
+        </WithWeather>
+      </Suspense>
 
       <details className="mt-3 rounded-xl border">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
