@@ -3,7 +3,6 @@ import { Avatar } from "@/components/avatar";
 import { DateTile } from "@/components/date-tile";
 import { SectionTitle } from "@/components/section-title";
 import { ACCENTS } from "@/lib/colors";
-import { phaseAccent } from "@/lib/phase";
 import { cn } from "@/lib/utils";
 import { ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, MapPin, Package, Phone } from "lucide-react";
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
@@ -16,7 +15,8 @@ import { mapsLink } from "@/lib/google";
 import { getSettings } from "@/lib/settings";
 import { requireMe } from "@/lib/session";
 import { loadEvent, upcomingCutoff, type Board } from "@/lib/events";
-import { formatDayLong, formatDayShort, formatTime } from "@/lib/time";
+import { formatDayLong, formatDayShort, formatTime, now } from "@/lib/time";
+import { TimelineCompact } from "@/components/timeline-compact";
 import type { BoardSeat } from "@/lib/events";
 
 /** The car I'm in on a leg, with my role and who else is in it. */
@@ -195,15 +195,7 @@ export default async function MyDayPage() {
             </div>
           )}
 
-          <ol className="flex flex-col gap-0.5 text-sm">
-            {active.map((s) => (
-              <li key={s.id} className={cn("flex items-center gap-2", s.kind === "show" && "font-semibold")}>
-                <span className={cn("h-4 w-1 rounded-full", phaseAccent(s.kind).dot)} aria-hidden />
-                <span className={cn("w-11 font-mono tabular-nums", s.kind === "show" && phaseAccent(s.kind).text)}>{formatTime(s.start!)}</span>
-                {s.label}
-              </li>
-            ))}
-          </ol>
+          <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={now()} />
           {dayEnd && (
             <div className="text-sm" data-testid="day-end">
               <span className="font-medium">Várható vége:</span> {formatTime(dayEnd)}

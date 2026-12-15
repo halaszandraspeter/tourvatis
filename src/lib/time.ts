@@ -94,3 +94,8 @@ export function dateParts(d: Date) {
   const l = local(d);
   return { month: format(l, "MMM", { locale: hu }), day: format(l, "d"), weekday: format(l, "EEEEEE", { locale: hu }) };
 }
+
+/** The current time (kept out of components: render must stay pure). */
+export function now() {
+  return new Date();
+}

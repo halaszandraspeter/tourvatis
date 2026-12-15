@@ -23,13 +23,13 @@ import { isUuid } from "@/lib/form-data";
 import { hasGoogleKey, mapsLink } from "@/lib/google";
 import { endModeLabel, startModeLabel } from "@/lib/labels";
 import type { TimelineWarning } from "@/lib/timeline";
-import { formatDateTime, formatDayLong, formatTime, sameLocalDay, toLocalInput } from "@/lib/time";
+import { formatDateTime, formatDayLong, formatTime, now, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
 import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
 import { AttendeeList } from "./attendees";
 import { CarBoards } from "./car-board";
 import { GearList } from "./gear-list";
-import { StepRow } from "./step-row";
+import { TimelineView } from "./timeline-view";
 
 export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
   const { id } = await params;
@@ -70,16 +70,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       : w.type === "gap"
         ? `${w.minutes} perc üresjárat „${label(w.stepId)}” után.`
         : "Nincs „Koncert” lépés, az első lépéstől számolunk.";
-  const warningByStep = new Map(
-    timeline.warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, warningText(w)] as const])),
-  );
   const overlaps = timeline.warnings.filter((w) => w.type !== "gap");
-
-  // Date header whenever the day changes between steps (e.g. a show past midnight).
-  const rows = timeline.steps.map((s, i) => {
-    const prev = timeline.steps.slice(0, i).findLast((p) => p.start)?.start;
-    return { step: s, dayHeader: s.start && prev && !sameLocalDay(prev, s.start) ? s.start : null };
-  });
 
   return (
     <div className="max-w-2xl">
@@ -177,14 +168,13 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <span className="ml-2">Előpakolás a próbateremben</span>
         </div>
       )}
-      <ol className="flex flex-col gap-1.5">
-        {rows.map(({ step, dayHeader }) => (
-          <Fragment key={step.id}>
-            {dayHeader && <li className="pt-2 text-xs font-medium text-muted-foreground capitalize">{formatDayLong(dayHeader)}</li>}
-            <StepRow step={step} warning={warningByStep.get(step.id)} />
-          </Fragment>
-        ))}
-      </ol>
+      <TimelineView
+        steps={timeline.steps}
+        warnings={timeline.warnings}
+        startPlace={startLabel === "próbaterem" ? "Próbaterem" : startLabel}
+        venueName={venue?.name ?? "Helyszín"}
+        now={now()}
+      />
 
       <details className="mt-3 rounded-xl border">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">

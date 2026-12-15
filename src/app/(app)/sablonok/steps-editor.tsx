@@ -9,6 +9,8 @@ import { stepKindLabel, stepKinds, type StepKind } from "@/lib/labels";
 import { computeTimeline, isDrive } from "@/lib/timeline";
 import { formatTime, parseLocalDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { phaseAccent } from "@/lib/phase";
+import { stepIcon } from "@/lib/step-visual";
 
 export type EditorStep = { kind: StepKind; label: string; durationMin: number; bufferMin: number };
 type Row = EditorStep & { key: number };
@@ -52,11 +54,29 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
       <ol className="flex flex-col gap-2">
         {rows.map((r, i) => {
           const p = preview.get(String(r.key));
+          const a = phaseAccent(r.kind);
+          const Icon = stepIcon[r.kind];
           return (
-            <li key={r.key} className={cn("rounded-xl border p-3", r.kind === "show" && "border-primary bg-primary/5")}>
+            <li
+              key={r.key}
+              className={cn(
+                "rounded-xl border p-3",
+                r.kind === "show" && cn(a.border, a.soft),
+                isDrive(r.kind) && "border-dashed border-sky-300 bg-sky-50/40 dark:border-sky-800 dark:bg-sky-950/20",
+              )}
+            >
               <div className="flex items-center gap-2">
                 <span className="w-12 shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
                   {p?.start ? formatTime(p.start) : "–"}
+                </span>
+                <span
+                  className={cn(
+                    "flex size-8 shrink-0 items-center justify-center",
+                    isDrive(r.kind) ? "rounded-full bg-sky-600 text-white" : cn("rounded-lg border", a.soft, a.text, a.border),
+                  )}
+                  aria-hidden
+                >
+                  <Icon className="size-4" />
                 </span>
                 {r.kind === "custom" ? (
                   <Input
@@ -85,7 +105,7 @@ export function StepsEditor({ initial, endMode }: { initial: EditorStep[]; endMo
                   <Trash2 />
                 </Button>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 pl-14 text-sm">
+              <div className="mt-2 flex flex-wrap items-center gap-2 pl-24 text-sm">
                 <NativeSelect
                   aria-label="Típus"
                   value={r.kind}
