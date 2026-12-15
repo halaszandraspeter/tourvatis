@@ -19,6 +19,7 @@ import { requireMe } from "@/lib/session";
 import { loadEvent, upcomingCutoff, type Board } from "@/lib/events";
 import { formatDayLong, formatDayShort, formatTime, now } from "@/lib/time";
 import { TimelineCompact } from "@/components/timeline-compact";
+import { KeyTimes } from "@/components/key-times";
 import type { BoardSeat } from "@/lib/events";
 
 /** The car I'm in on a leg, with my role and who else is in it. */
@@ -121,6 +122,7 @@ export default async function MyDayPage() {
   const runSheet = (weather: TimelineWeather | null) =>
     nextEvent && (
       <div>
+        <KeyTimes steps={nextEvent.timeline.steps} className="mb-2" />
         <WeatherSummary weather={weather} labelOf={labelOf} />
         <TimelineCompact steps={nextEvent.timeline.steps} venueName={venue?.name ?? "Helyszín"} now={current} weather={weather?.byStep} />
       </div>

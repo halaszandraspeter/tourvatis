@@ -476,7 +476,7 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
 
   return (
     <RunContext.Provider value={run}>
-    <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+    <DndContext id={`board-${eventId}-${board.leg}`} sensors={sensors} onDragEnd={onDragEnd}>
       <p className={cn("mb-1 h-4 text-xs text-muted-foreground transition-opacity", pending ? "opacity-100" : "opacity-0")} aria-live="polite">
         {pending ? "Mentés, menetidők számolása…" : ""}
       </p>

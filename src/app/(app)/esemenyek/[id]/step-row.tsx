@@ -1,4 +1,4 @@
-import { ArrowDown, Car, ChevronDown, Pin, PinOff, Trash2 } from "lucide-react";
+import { Car, ChevronDown, Pin, PinOff, Trash2 } from "lucide-react";
 import { ActionForm, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,42 +73,57 @@ function StepEditForm({ step }: { step: ComputedStep }) {
   );
 }
 
-/** Time column shared by cards and travel arrows, so times line up. */
-const TIME_COL = "w-14 shrink-0 text-right";
+/**
+ * Run-sheet rows share three columns: time | node on the spine | content. The spine itself is
+ * drawn once by TimelineView behind the node column (see SPINE_LEFT there).
+ */
+export const TIME_COL = "w-14 shrink-0 text-right";
+export const NODE_COL = "relative flex w-10 shrink-0 justify-center";
 
-/** An activity at one place: a card with icon, start–end and duration. */
+/** An activity at one place: a node on the spine and a card with name, duration and weather. */
 export function StepCard({ step, status, weather }: { step: ComputedStep; status: StepStatus | null; weather?: WeatherSlot }) {
   const skipped = step.skipReason !== null;
   const isShow = step.kind === "show";
   const a = phaseAccent(step.kind);
   const Icon = stepIcon[step.kind];
   return (
-    <li data-step={step.kind} data-label={step.label} data-time={step.start ? formatTime(step.start) : "–"} data-status={status ?? undefined}>
-      <details
-        className={cn(
-          "group relative overflow-hidden rounded-xl border bg-card shadow-xs open:bg-muted/30",
-          isShow && !skipped && cn(a.border, a.soft),
-          status === "now" && "ring-2 ring-primary",
-          status === "past" && "opacity-60",
-          skipped && "border-dashed bg-transparent shadow-none",
+    <li
+      data-step={step.kind}
+      data-label={step.label}
+      data-time={step.start ? formatTime(step.start) : "–"}
+      data-status={status ?? undefined}
+      className={cn("flex gap-3 py-1", status === "past" && "opacity-60")}
+    >
+      <span className={cn(TIME_COL, "flex flex-col pt-3 leading-tight")}>
+        <span className={cn("font-mono text-base font-semibold tabular-nums", skipped && "text-muted-foreground line-through", isShow && !skipped && a.text)}>
+          {step.start ? formatTime(step.start) : "–"}
+        </span>
+        {step.end && !skipped && step.effectiveMin > 0 && (
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">–{formatTime(step.end)}</span>
         )}
-      >
-        {!skipped && <span className={cn("absolute inset-y-0 left-0 w-1", a.dot)} aria-hidden />}
-        <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 pr-3 pl-4", skipped && "text-muted-foreground")}>
-          <span className={cn(TIME_COL, "flex flex-col leading-tight")}>
-            <span className={cn("font-mono text-base font-semibold tabular-nums", skipped && "line-through", isShow && !skipped && a.text)}>
-              {step.start ? formatTime(step.start) : "–"}
-            </span>
-            {step.end && !skipped && step.effectiveMin > 0 && (
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">–{formatTime(step.end)}</span>
-            )}
-          </span>
+      </span>
+      <span className={cn(NODE_COL, "pt-2")} aria-hidden>
+        <span className="rounded-full bg-background">
           <span
-            className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", skipped ? "bg-muted text-muted-foreground" : cn(a.soft, a.text, "border", a.border))}
-            aria-hidden
+            className={cn(
+              "flex size-10 items-center justify-center rounded-full border-2",
+              skipped ? "border-dashed bg-muted text-muted-foreground" : cn(a.soft, a.text, a.border),
+              status === "now" && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+            )}
           >
             <Icon className="size-5" />
           </span>
+        </span>
+      </span>
+      <details
+        className={cn(
+          "group min-w-0 flex-1 overflow-hidden rounded-xl border bg-card shadow-xs open:bg-muted/30",
+          isShow && !skipped && cn(a.border, a.soft, "border-2"),
+          status === "now" && "border-primary ring-1 ring-primary",
+          skipped && "border-dashed bg-transparent shadow-none",
+        )}
+      >
+        <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3 px-3 py-2.5", skipped && "text-muted-foreground")}>
           <span className="flex min-w-0 flex-1 flex-col leading-snug">
             <span className={cn("flex items-center gap-1.5 text-base", isShow && "font-semibold", skipped && "line-through")}>
               {step.label}
@@ -130,73 +145,73 @@ export function StepCard({ step, status, weather }: { step: ComputedStep; status
   );
 }
 
-/** Travel between two places: an arrow with a car, the departure time and where it goes. */
-export function DriveConnector({
-  step,
-  from,
-  to,
-  status,
-}: {
-  step: ComputedStep;
-  from: string;
-  to: string;
-  status: StepStatus | null;
-}) {
+/** Travel between two places: a thick blue leg on the spine with a car, departure and arrival (transit-app style). */
+export function DriveConnector({ step, from, to, status }: { step: ComputedStep; from: string; to: string; status: StepStatus | null }) {
   const skipped = step.skipReason !== null;
   return (
-    <li data-step={step.kind} data-label={step.label} data-time={step.start ? formatTime(step.start) : "–"} data-status={status ?? undefined}>
-      <details className="group">
+    <li
+      data-step={step.kind}
+      data-label={step.label}
+      data-time={step.start ? formatTime(step.start) : "–"}
+      data-status={status ?? undefined}
+      className={cn("flex gap-3", status === "past" && "opacity-60")}
+    >
+      <span className={cn(TIME_COL, "flex flex-col justify-center py-4 leading-tight")}>
+        {skipped ? (
+          <span className="text-muted-foreground">–</span>
+        ) : (
+          <>
+            <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
+            <span className="text-xs text-muted-foreground">indulás</span>
+          </>
+        )}
+      </span>
+      <span className={cn(NODE_COL, "items-center")} aria-hidden>
+        <span
+          className={cn(
+            "absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full",
+            skipped ? "border-l-2 border-dashed border-muted-foreground/40 bg-background" : "bg-sky-500 dark:bg-sky-600",
+          )}
+        />
+        <span
+          className={cn(
+            "relative flex size-9 items-center justify-center rounded-full ring-4 ring-background",
+            skipped ? "border border-dashed bg-background text-muted-foreground" : "bg-sky-600 text-white shadow-sm",
+            status === "now" && "ring-primary",
+          )}
+        >
+          <Car className="size-4" />
+        </span>
+      </span>
+      <details className="group min-w-0 flex-1 self-center">
         <summary
-          className={cn("flex cursor-pointer list-none items-stretch gap-3 rounded-xl pr-3 pl-4 hover:bg-muted/40", status === "past" && "opacity-60")}
+          className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-2 py-3 hover:bg-muted/40"
           aria-label={skipped ? `${step.label}: kihagyva` : `${step.label}: indulás ${step.start ? formatTime(step.start) : "?"}, ${from} → ${to}`}
         >
-          <span className={cn(TIME_COL, "flex flex-col justify-center leading-tight")}>
-            {skipped ? (
-              <span className="text-muted-foreground">–</span>
-            ) : (
-              <>
-                <span className="font-mono font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
-                <span className="text-xs text-muted-foreground">indulás</span>
-              </>
-            )}
-          </span>
-          <span className="flex w-10 shrink-0 flex-col items-center" aria-hidden>
-            <span className={cn("w-0.5 flex-1", skipped ? "border-l-2 border-dashed border-muted-foreground/30" : "bg-sky-400 dark:bg-sky-600")} />
-            <span
-              className={cn(
-                "my-0.5 flex size-9 items-center justify-center rounded-full",
-                skipped ? "border border-dashed text-muted-foreground" : "bg-sky-600 text-white shadow-sm",
-                status === "now" && "ring-2 ring-primary ring-offset-2 ring-offset-background",
-              )}
-            >
-              <Car className="size-4" />
-            </span>
-            <span className={cn("w-0.5 flex-1", skipped ? "border-l-2 border-dashed border-muted-foreground/30" : "bg-sky-400 dark:bg-sky-600")} />
-            <ArrowDown className={cn("-mt-1.5 size-4", skipped ? "text-muted-foreground/40" : "text-sky-500")} />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col justify-center py-3 text-sm">
+          <span className="flex min-w-0 flex-1 flex-col text-sm">
             {skipped ? (
               <span className="text-muted-foreground">
                 {step.label} – {skipReasonLabel[step.skipReason!]}
               </span>
             ) : (
               <>
-                <span>
+                <span className="text-base">
                   <span className="font-medium">→ {to}</span>
                   {step.end && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
                   {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {formatDuration(step.effectiveMin)} · {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
+                  <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
+                  {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
                   {step.bufferMin > 0 && ` + ${step.bufferMin} p ráhagyás`}
                   {step.pinnedAt && " · rögzített indulás"}
                 </span>
               </>
             )}
           </span>
-          <ChevronDown className="size-4 shrink-0 self-center text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <div className="mb-1 ml-[7.5rem] rounded-xl border bg-muted/30">
+        <div className="mb-1 rounded-xl border bg-muted/30">
           <StepEditForm step={step} />
         </div>
       </details>

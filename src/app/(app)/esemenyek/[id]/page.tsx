@@ -32,6 +32,7 @@ import { AttendeeList } from "./attendees";
 import { CarBoards } from "./car-board";
 import { GearList } from "./gear-list";
 import { TimelineView } from "./timeline-view";
+import { KeyTimes } from "@/components/key-times";
 
 export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
   const { id } = await params;
@@ -177,6 +178,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
         {event.routesNote && <span className="text-amber-800 dark:text-amber-400"> {event.routesNote}</span>}
       </p>
+      <KeyTimes steps={timeline.steps} className="mb-3" />
       {timeline.preload && (
         <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
           <span className="font-medium capitalize">{formatDayLong(timeline.preload.start)}</span>
