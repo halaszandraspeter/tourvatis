@@ -86,16 +86,17 @@ export function StepCard({ step, status, weather }: { step: ComputedStep; status
     <li data-step={step.kind} data-label={step.label} data-time={step.start ? formatTime(step.start) : "–"} data-status={status ?? undefined}>
       <details
         className={cn(
-          "group overflow-hidden rounded-xl border bg-card open:bg-muted/30",
+          "group relative overflow-hidden rounded-xl border bg-card shadow-xs open:bg-muted/30",
           isShow && !skipped && cn(a.border, a.soft),
           status === "now" && "ring-2 ring-primary",
           status === "past" && "opacity-60",
-          skipped && "border-dashed bg-transparent",
+          skipped && "border-dashed bg-transparent shadow-none",
         )}
       >
-        <summary className={cn("flex cursor-pointer list-none items-center gap-3 px-3 py-2.5", skipped && "text-muted-foreground")}>
+        {!skipped && <span className={cn("absolute inset-y-0 left-0 w-1", a.dot)} aria-hidden />}
+        <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 pr-3 pl-4", skipped && "text-muted-foreground")}>
           <span className={cn(TIME_COL, "flex flex-col leading-tight")}>
-            <span className={cn("font-mono font-semibold tabular-nums", skipped && "line-through", isShow && !skipped && a.text)}>
+            <span className={cn("font-mono text-base font-semibold tabular-nums", skipped && "line-through", isShow && !skipped && a.text)}>
               {step.start ? formatTime(step.start) : "–"}
             </span>
             {step.end && !skipped && step.effectiveMin > 0 && (
@@ -103,18 +104,22 @@ export function StepCard({ step, status, weather }: { step: ComputedStep; status
             )}
           </span>
           <span
-            className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", skipped ? "bg-muted text-muted-foreground" : cn(a.soft, a.text, "border", a.border))}
+            className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", skipped ? "bg-muted text-muted-foreground" : cn(a.soft, a.text, "border", a.border))}
             aria-hidden
           >
-            <Icon className="size-4" />
+            <Icon className="size-5" />
           </span>
-          <span className={cn("min-w-0 flex-1", isShow && "font-semibold", skipped && "line-through")}>{step.label}</span>
-          {status === "now" && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Most</span>}
-          {weather && !skipped && <WeatherChip slot={weather} />}
-          {step.pinnedAt && !skipped && <Pin className="size-4 text-orange-600 dark:text-orange-400" aria-label="Kézzel rögzítve" />}
-          <span className="shrink-0 text-sm text-muted-foreground">
-            {skipped ? skipReasonLabel[step.skipReason!] : step.effectiveMin > 0 ? formatDuration(step.effectiveMin) : ""}
+          <span className="flex min-w-0 flex-1 flex-col leading-snug">
+            <span className={cn("flex items-center gap-1.5 text-base", isShow && "font-semibold", skipped && "line-through")}>
+              {step.label}
+              {step.pinnedAt && !skipped && <Pin className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" aria-label="Kézzel rögzítve" />}
+            </span>
+            <span className="text-sm text-muted-foreground">
+              {skipped ? skipReasonLabel[step.skipReason!] : step.effectiveMin > 0 ? formatDuration(step.effectiveMin) : ""}
+              {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Most</span>}
+            </span>
           </span>
+          {weather && !skipped && <WeatherChip slot={weather} size="lg" />}
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <div className="border-t">
@@ -131,21 +136,18 @@ export function DriveConnector({
   from,
   to,
   status,
-  weather,
 }: {
   step: ComputedStep;
   from: string;
   to: string;
   status: StepStatus | null;
-  /** forecast at the destination on arrival */
-  weather?: WeatherSlot;
 }) {
   const skipped = step.skipReason !== null;
   return (
     <li data-step={step.kind} data-label={step.label} data-time={step.start ? formatTime(step.start) : "–"} data-status={status ?? undefined}>
       <details className="group">
         <summary
-          className={cn("flex cursor-pointer list-none items-stretch gap-3 rounded-xl px-3 hover:bg-muted/40", status === "past" && "opacity-60")}
+          className={cn("flex cursor-pointer list-none items-stretch gap-3 rounded-xl pr-3 pl-4 hover:bg-muted/40", status === "past" && "opacity-60")}
           aria-label={skipped ? `${step.label}: kihagyva` : `${step.label}: indulás ${step.start ? formatTime(step.start) : "?"}, ${from} → ${to}`}
         >
           <span className={cn(TIME_COL, "flex flex-col justify-center leading-tight")}>
@@ -158,11 +160,11 @@ export function DriveConnector({
               </>
             )}
           </span>
-          <span className="flex w-8 shrink-0 flex-col items-center" aria-hidden>
+          <span className="flex w-10 shrink-0 flex-col items-center" aria-hidden>
             <span className={cn("w-0.5 flex-1", skipped ? "border-l-2 border-dashed border-muted-foreground/30" : "bg-sky-400 dark:bg-sky-600")} />
             <span
               className={cn(
-                "my-0.5 flex size-8 items-center justify-center rounded-full",
+                "my-0.5 flex size-9 items-center justify-center rounded-full",
                 skipped ? "border border-dashed text-muted-foreground" : "bg-sky-600 text-white shadow-sm",
                 status === "now" && "ring-2 ring-primary ring-offset-2 ring-offset-background",
               )}
@@ -182,7 +184,6 @@ export function DriveConnector({
                 <span>
                   <span className="font-medium">→ {to}</span>
                   {step.end && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
-                  {weather && <WeatherChip slot={weather} className="ml-1.5 align-middle" />}
                   {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -195,7 +196,7 @@ export function DriveConnector({
           </span>
           <ChevronDown className="size-4 shrink-0 self-center text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <div className="mb-1 ml-[6.25rem] rounded-xl border bg-muted/30">
+        <div className="mb-1 ml-[7.5rem] rounded-xl border bg-muted/30">
           <StepEditForm step={step} />
         </div>
       </details>

@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 type Pos = { lat: number; lng: number };
 
 /** Small forecast chip beside a timeline step: icon, temperature, rain chance; amber when it warns. */
-export function WeatherChip({ slot, className }: { slot: WeatherSlot; className?: string }) {
+export function WeatherChip({ slot, className, size = "sm" }: { slot: WeatherSlot; className?: string; size?: "sm" | "lg" }) {
+  const lg = size === "lg";
   const flags = weatherFlags(slot);
   const rain = slot.precip != null && slot.precip >= 30 ? slot.precip : null;
   const coarse = slot.kind !== "hour";
@@ -24,7 +25,10 @@ export function WeatherChip({ slot, className }: { slot: WeatherSlot; className?
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs tabular-nums",
+        "shrink-0 border tabular-nums",
+        lg
+          ? "flex w-14 flex-col items-center rounded-lg px-1 py-1 text-sm leading-tight"
+          : "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs",
         flags.length
           ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
           : "border-transparent bg-muted/60 text-muted-foreground",
@@ -39,13 +43,13 @@ export function WeatherChip({ slot, className }: { slot: WeatherSlot; className?
       {slot.icon ? (
         // Google's icon set; plain <img>: tiny remote SVGs, no optimisation needed.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`${slot.icon}.svg`} alt="" width={18} height={18} className="size-[18px]" />
+        <img src={`${slot.icon}.svg`} alt="" width={lg ? 28 : 18} height={lg ? 28 : 18} className={lg ? "size-7" : "size-[18px]"} />
       ) : (
-        <CloudSun className="size-3.5" aria-hidden />
+        <CloudSun className={lg ? "size-6" : "size-3.5"} aria-hidden />
       )}
       {slot.temp != null && <span className="font-medium">{Math.round(slot.temp)}°</span>}
       {rain != null && (
-        <span className="ml-0.5 inline-flex items-center text-sky-700 dark:text-sky-400">
+        <span className={cn("inline-flex items-center text-sky-700 dark:text-sky-400", lg ? "text-xs" : "ml-0.5")}>
           <Droplets className="size-3" aria-hidden />
           {rain}%
         </span>

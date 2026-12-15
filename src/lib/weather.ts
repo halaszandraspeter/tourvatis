@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GoogleApiError } from "./google";
 import {
-  changedOnly,
   DAILY_HORIZON_D,
   HOURLY_HORIZON_H,
   parseDays,
@@ -125,7 +124,7 @@ export async function forecastAt(pos: Pos, times: Date[]): Promise<WeatherAt[]> 
 }
 
 export type TimelineWeather = {
-  /** forecast per step id, only where it changes from the step before */
+  /** forecast per step id */
   byStep: Map<string, WeatherSlot>;
   /** steps whose forecast carries a warning (rain, storm, wind, frost), in time order */
   warnings: { stepId: string; at: Date; flags: string[] }[];
@@ -165,7 +164,7 @@ export async function timelineWeather(
   });
   const none = slots.every((s) => !s);
   return {
-    byStep: changedOnly(moments, slots),
+    byStep: new Map(moments.flatMap((m, i) => (slots[i] ? [[m.stepId, slots[i]] as const] : []))),
     warnings,
     note: none && far ? "Időjárás: az előrejelzés kb. 10 nappal előtte jelenik meg." : null,
   };
