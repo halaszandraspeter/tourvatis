@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { bandMoveMinutes, disperseStart, gatherDeadline, type PlanVehicle } from "./moves";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
@@ -293,7 +293,16 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     }),
     db.delete(schema.personMove).where(eq(schema.personMove.eventId, eventId)),
   ]);
-  if (personMoves.length) await db.insert(schema.personMove).values(personMoves.map((p) => ({ ...p, eventId })));
+  if (personMoves.length) {
+    // onConflict: a recompute running at the same moment may have written them already.
+    await db
+      .insert(schema.personMove)
+      .values(personMoves.map((p) => ({ ...p, eventId })))
+      .onConflictDoUpdate({
+        target: [schema.personMove.stepId, schema.personMove.personId],
+        set: { travelMin: sql`excluded.travel_min`, travelNote: sql`excluded.travel_note` },
+      });
+  }
   await db
     .update(schema.event)
     .set({ routesComputedAt: new Date(), routesNote: notes.length ? notes.join(" ") : null })

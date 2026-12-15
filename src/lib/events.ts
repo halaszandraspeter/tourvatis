@@ -74,6 +74,8 @@ export type Board = {
   ownCarDrivers: BoardPerson[];
   /** Contradictions with the move it was copied from. */
   warnings: string[];
+  /** Going home: gear that can be left in a car for next time (what just came back first). */
+  keepable: { cameBack: BoardBundle[]; other: BoardBundle[] } | null;
 };
 
 const placeName = (p: MovePlace | null | undefined, ctx: { venue: string; start: string; custom: string | null }) =>
@@ -279,6 +281,18 @@ export async function loadEvent(id: string) {
         .filter((a) => !drivers.has(a.person.id) && !(step.moveType === "band" && a.ep.goesDirect))
         .map((a) => personOf(a.person.id)),
       warnings: [],
+      keepable:
+        step.moveType === "disperse"
+          ? (() => {
+              const before = gearMoves.filter((g) => g.start && step.start && g.start < step.start).at(-1);
+              const came = new Set(before ? eventBundles.filter((b) => b.stepId === before.id).map((b) => b.bundleId) : []);
+              const free = allBundles.filter((b) => !bundledHere.has(b.id));
+              return {
+                cameBack: free.filter((b) => came.has(b.id)).map((b) => bundleOf(b.id)),
+                other: free.filter((b) => !came.has(b.id)).map((b) => bundleOf(b.id)),
+              };
+            })()
+          : null,
     };
   };
   const boards = moveSteps.filter((s) => s.skipReason === null).map(buildBoard);

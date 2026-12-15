@@ -81,7 +81,14 @@ export async function syncMirrors(eventId: string) {
   for (const s of steps) {
     if (s.kind !== "move" || s.manifestOwn) continue;
     const src = sourceMove(steps, s.id);
-    if (src) await copyMove(eventId, src, s);
+    if (!src) continue;
+    // Two changes at the same moment can race here; the next recompute copies again, so a
+    // clash must not fail the change that triggered it.
+    try {
+      await copyMove(eventId, src, s);
+    } catch (e) {
+      console.warn(`syncMirrors: copy into ${s.id} failed, retried on the next change`, e);
+    }
   }
 }
 

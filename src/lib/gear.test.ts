@@ -70,6 +70,22 @@ describe("eventMoves", () => {
   });
 });
 
+describe("keeping gear in a car when going home", () => {
+  it("unloads at the practice room, then the kept gear goes into the car and stays there", () => {
+    const byMove = new Map([
+      ["out", new Map([["drums", "carA"]])],
+      ["back", new Map([["drums", "carA"]])],
+      ["home", new Map([["drums", "carA"], ["bass", "carB"]])],
+    ]);
+    const ms = eventMoves(input({ byMove }));
+    expect(show(ms)).toEqual(["drums 18:00 carA", "drums 22:30 room", "drums 23:00 carA", "bass 23:00 carB"]);
+    expect(ms.at(-1)!.note).toBe("Az autóban marad");
+    // The next day the bass is still in car B.
+    const home = { type: "practice_room" } as const;
+    expect(locationAt("bass", ms, home, at("2026-12-22T10:00"))).toEqual({ type: "car", carId: "carB" });
+  });
+});
+
 describe("locationAt", () => {
   const room: Loc = { type: "practice_room" };
   const moves = [

@@ -74,12 +74,21 @@ export type EventGearInput = {
  * - before a move carrying gear: into its car (at the pack step before it, or the pre-load slot),
  * - after a move ending at the practice room or at homes: back where it lives (at the pack step after it).
  * Moves to the venue (or a skipped return on "continue" days) leave it in the car.
+ * Gear put on a car when going home stays in that car after the event.
  */
 export function eventMoves(e: EventGearInput): Move[] {
   const moves: Move[] = [];
   const inCar = new Map<string, string>();
   for (const step of activeSteps(e.steps)) {
     const cars = e.byMove.get(step.id);
+    // Going home: gear put on a car here stays in it (ready for the next event).
+    if (step.moveType === "disperse") {
+      if (!cars?.size || !step.start) continue;
+      for (const [bundleId, carId] of cars) {
+        moves.push({ bundleId, at: step.start, to: { type: "car", carId }, eventId: e.eventId, note: "Az autóban marad" });
+      }
+      continue;
+    }
     if (!cars?.size || !carriesGear(step)) continue;
     const load = loadAt(e.steps, step, e.preloadStart);
     if (load) {

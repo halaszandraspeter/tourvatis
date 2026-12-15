@@ -155,7 +155,10 @@ function applyMove(board: Board, m: Move): Board {
     }
     return { ...board, cars, poolPeople: pool };
   }
-  let bundle: BoardBundle | undefined = board.poolBundles.find((b) => b.bundleId === m.bundleId) ?? board.otherBundles.find((b) => b.bundleId === m.bundleId);
+  let bundle: BoardBundle | undefined =
+    board.poolBundles.find((b) => b.bundleId === m.bundleId) ??
+    board.otherBundles.find((b) => b.bundleId === m.bundleId) ??
+    [...(board.keepable?.cameBack ?? []), ...(board.keepable?.other ?? [])].find((b) => b.bundleId === m.bundleId);
   for (const c of cars) {
     const i = c.bundles.findIndex((b) => b.bundleId === m.bundleId);
     if (i >= 0) {
@@ -169,13 +172,30 @@ function applyMove(board: Board, m: Move): Board {
   const target = m.to && cars.find((c) => c.eventCarId === m.to);
   if (target) target.bundles.push(bundle);
   else poolBundles = [...poolBundles, bundle];
-  return { ...board, cars, poolBundles, otherBundles };
+  const keepable = board.keepable && {
+    cameBack: board.keepable.cameBack.filter((b) => b.bundleId !== m.bundleId),
+    other: board.keepable.other.filter((b) => b.bundleId !== m.bundleId),
+  };
+  // Going home: gear taken out of a car is not "unassigned", it just stays at the practice room.
+  if (board.moveType === "disperse") poolBundles = poolBundles.filter((b) => b.bundleId !== m.bundleId);
+  return { ...board, cars, poolBundles, otherBundles, keepable };
 }
 
 function fd(fields: Record<string, string>) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
+}
+
+/**
+ * Board changes run one after another (across every board on the page): two at once would
+ * recompute the same event in parallel. A failed request releases the queue and shows an error.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+function enqueue(op: () => Promise<{ error?: string }>): Promise<{ error?: string }> {
+  const next = queue.then(op, op).catch(() => ({ error: "A mentés nem sikerült, próbáld újra (vagy töltsd újra az oldalt)." }));
+  queue = next;
+  return next;
 }
 
 /** Runs a board operation optimistically (provided by BoardView). */
@@ -307,7 +327,9 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
   const otherCarsAll = board.cars.filter((o) => o.eventCarId !== car.eventCarId && !o.eventCarId.startsWith("tmp-"));
   const otherCars = otherCarsAll.filter((o) => o.bundles.length);
   const stops = stopLabel[board.moveType] as Record<string, string>;
-  const gear = board.gear && car.carId != null;
+  // Going home: gear can stay in a car for next time.
+  const keeping = board.moveType === "disperse";
+  const gear = (board.gear || keeping) && car.carId != null;
   return (
     <Drop id={`car:${car.eventCarId}`} className={cn("flex flex-col gap-2 rounded-xl border border-t-4 bg-card p-3", a.border)}>
       <div className="flex items-start gap-2">
@@ -441,7 +463,12 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
       </div>
 
       {gear && (
-      <div className="flex flex-col gap-1.5 border-t pt-2">
+      <div className="flex flex-col gap-1.5 border-t pt-2" data-testid={keeping ? "keep-gear" : undefined}>
+        {keeping && (
+          <span className="text-xs font-medium text-amber-300">
+            Az autóban marad{car.bundles.length ? "" : " – ha a következő alkalomra bent hagytok valamit"}
+          </span>
+        )}
         {car.bundles.map((b) => (
           <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
             <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />
@@ -463,9 +490,18 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
         ))}
         <PickDialog
           label="cucc"
-          title={`Cucc: ${car.name}`}
+          title={keeping ? `Bent marad: ${car.name}` : `Cucc: ${car.name}`}
           testId="add-gear"
-          groups={[
+          groups={keeping && board.keepable ? [
+            {
+              title: "Most jött vissza",
+              items: board.keepable.cameBack.map((b) => ({ id: b.bundleId, label: b.name, avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" /> })),
+            },
+            {
+              title: "Többi cucc",
+              items: board.keepable.other.map((b) => ({ id: b.bundleId, label: b.name, avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" /> })),
+            },
+          ] : [
             {
               title: "Nincs beosztva",
               items: board.poolBundles.map((b) => ({
@@ -564,7 +600,8 @@ export function MoveBoard({
     const move: Move | null = base && named(base);
     startTransition(async () => {
       if (move) addMove(move);
-      const res = await boardAction(fd(fields));
+      // One change at a time on the whole page: each waits for the one before it.
+      const res = await enqueue(() => boardAction(fd(fields)));
       setError(res.error ?? null);
     });
   }

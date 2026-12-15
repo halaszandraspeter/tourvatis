@@ -102,7 +102,13 @@ function afterRows(board: Board | undefined, me: Attendee): PersonalRow[] {
           sub: p.address ?? "nincs cím megadva",
           href: p.address ? mapsLink({ address: p.address }) : null,
         })),
-      { key: "home", at: mine.car.schedule.end, kind: "home", label: `Hazaérsz (${mine.car.name})` },
+      {
+        key: "home",
+        at: mine.car.schedule.end,
+        kind: "home",
+        label: `Hazaérsz (${mine.car.name})`,
+        remind: mine.car.bundles.length ? `Az autóban marad: ${mine.car.bundles.map((b) => b.name).join(", ")}` : null,
+      },
     ];
   }
   if (mine) return [{ key: "home", at: me.homeAt, kind: "home", label: `Hazaérsz: ${mine.car.driver?.name ?? "?"} hazavisz`, sub: mine.car.name }];
