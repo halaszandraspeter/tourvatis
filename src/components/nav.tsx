@@ -43,7 +43,7 @@ export function DesktopNav() {
           href={n.href}
           className={cn(
             "rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
-            isActive(pathname, n.href) && "bg-muted font-medium text-foreground",
+            isActive(pathname, n.href) && "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary",
           )}
         >
           {n.label}
@@ -61,12 +61,15 @@ export function MobileNav() {
         <Link
           key={href}
           href={href}
+          aria-current={isActive(pathname, href) ? "page" : undefined}
           className={cn(
-            "flex flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground",
-            isActive(pathname, href) && "text-foreground font-medium",
+            "flex flex-col items-center gap-0.5 py-1.5 text-[11px] text-muted-foreground",
+            isActive(pathname, href) && "font-medium text-primary",
           )}
         >
-          <Icon className="size-5" />
+          <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", isActive(pathname, href) && "bg-primary/10")}>
+            <Icon className="size-5" />
+          </span>
           {label}
         </Link>
       ))}

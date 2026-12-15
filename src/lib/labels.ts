@@ -70,3 +70,11 @@ export const stopLabel = {
   out: { none: "Próbateremnél száll be", home: "Otthonról veszik fel", enroute: "Útközben veszik fel" },
   back: { none: "Próbateremnél száll ki", home: "Hazaviszik", enroute: "Útközben teszik ki" },
 } as const;
+
+export const bundleSizeLabel = {
+  small: "Kicsi",
+  medium: "Közepes",
+  large: "Nagy",
+} as const;
+export const bundleSizeShort = { small: "S", medium: "M", large: "L" } as const;
+export const bundleSizes = Object.keys(bundleSizeLabel) as (keyof typeof bundleSizeLabel)[];

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { ChevronLeft, Plus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -40,9 +41,25 @@ export function EmptyState({ children }: { children: React.ReactNode }) {
 }
 
 /** A tappable list row linking to an edit page. */
-export function ListRow({ href, title, meta, right }: { href: string; title: React.ReactNode; meta?: React.ReactNode; right?: React.ReactNode }) {
+export function ListRow({
+  href,
+  title,
+  meta,
+  right,
+  leading,
+  className,
+}: {
+  href: string;
+  title: React.ReactNode;
+  meta?: React.ReactNode;
+  right?: React.ReactNode;
+  /** avatar / date tile on the left */
+  leading?: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <Link href={href} className="flex items-center gap-3 rounded-xl border px-4 py-3 hover:bg-muted/50">
+    <Link href={href} className={cn("flex items-center gap-3 rounded-xl border px-4 py-3 hover:bg-muted/50", className)}>
+      {leading}
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium">{title}</div>
         {meta && <div className="truncate text-sm text-muted-foreground">{meta}</div>}

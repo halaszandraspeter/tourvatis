@@ -11,6 +11,8 @@ import { getMe, logChange, requireAuth } from "@/lib/session";
 import { parseLocalDateTime } from "@/lib/time";
 import { locToRow, type Loc } from "@/lib/gear";
 import { locationNamer } from "@/lib/gear-server";
+import { savePictureFromForm } from "@/lib/pictures";
+import { bundleSizes } from "@/lib/labels";
 
 const BundleForm = z.object({
   id: z.string().optional(),
@@ -18,6 +20,7 @@ const BundleForm = z.object({
   /** "practice_room" or "person:<uuid>" */
   home: z.string().regex(/^(practice_room|person:[0-9a-f-]{36})$/, "Válassz helyet"),
   items: z.string().catch(""),
+  size: z.enum(bundleSizes).nullable().catch(null),
   notes: optText,
 });
 
@@ -25,10 +28,19 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
   await requireAuth();
   const parsed = parseForm(BundleForm, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { id, name, home, items, notes } = parsed.data;
+  const { id, name, home, items, notes, size } = parsed.data;
+  const current = id ? (await db.select({ pictureId: schema.bundle.pictureId }).from(schema.bundle).where(eq(schema.bundle.id, id)))[0]?.pictureId : null;
+  let pictureId: string | null | undefined;
+  try {
+    pictureId = await savePictureFromForm(fd, current);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
   const values = {
     name,
     notes,
+    size,
+    ...(pictureId !== undefined ? { pictureId } : {}),
     home: home === "practice_room" ? ("practice_room" as const) : ("person_home" as const),
     homePersonId: home.startsWith("person:") ? home.slice("person:".length) : null,
   };
@@ -61,6 +73,7 @@ export async function deleteBundle(_prev: ActionResult, fd: FormData): Promise<A
   await requireAuth();
   const id = String(fd.get("id"));
   const [b] = await db.delete(schema.bundle).where(eq(schema.bundle.id, id)).returning();
+  if (b?.pictureId) await db.delete(schema.picture).where(eq(schema.picture.id, b.pictureId));
   if (b) await logChange("bundle", id, `Cucc törölve: ${b.name}`);
   revalidatePath("/cuccok");
   redirect("/cuccok");

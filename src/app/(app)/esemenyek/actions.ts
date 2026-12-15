@@ -50,7 +50,8 @@ async function linkPrevious(previousEventId: string, eventId: string | null, sho
 const CreateEvent = z.object({
   title: optText,
   venueId: optUuid,
-  templateId: z.uuid("Válassz sablont"),
+  templateId: optUuid,
+  gearTemplateId: optUuid.catch(null),
   showStart: localDateTime("Add meg a koncert kezdését"),
   previousEventId: optUuid.optional(),
 });
@@ -59,19 +60,23 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   await requireAuth();
   const parsed = parseForm(CreateEvent, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { title, venueId, templateId, showStart, previousEventId } = parsed.data;
+  const { title, venueId, templateId, gearTemplateId, showStart, previousEventId } = parsed.data;
   if (previousEventId) {
     const err = await linkPrevious(previousEventId, null, showStart);
     if (err) return { error: err };
   }
 
-  const [template] = await db.select().from(schema.template).where(eq(schema.template.id, templateId));
-  if (!template) return { error: "A sablon nem létezik" };
-  const tSteps = await db
-    .select()
-    .from(schema.templateStep)
-    .where(eq(schema.templateStep.templateId, templateId))
-    .orderBy(asc(schema.templateStep.sort));
+  const template = templateId ? (await db.select().from(schema.template).where(eq(schema.template.id, templateId)))[0] : null;
+  if (templateId && !template) return { error: "A menetrend sablon nem létezik" };
+  // Without a timeline template the day is just the show; steps can be added on the event page.
+  const tSteps = templateId
+    ? await db.select().from(schema.templateStep).where(eq(schema.templateStep.templateId, templateId)).orderBy(asc(schema.templateStep.sort))
+    : [{ kind: "show" as const, label: "Koncert", durationMin: 60, bufferMin: 0, sort: 0 }];
+  const needs = gearTemplateId
+    ? await db.select({ bundleId: schema.gearTemplateBundle.bundleId }).from(schema.gearTemplateBundle).where(eq(schema.gearTemplateBundle.templateId, gearTemplateId))
+    : previousEventId
+      ? await db.select({ bundleId: schema.eventNeed.bundleId }).from(schema.eventNeed).where(eq(schema.eventNeed.eventId, previousEventId))
+      : [];
 
   let name = title;
   if (!name && venueId) {
@@ -87,7 +92,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
       venueId,
       templateId,
       showStart,
-      endMode: template.endMode,
+      endMode: template?.endMode ?? "return",
       ...(previousEventId ? { startMode: "previous_event" as const, previousEventId } : {}),
     })
     .returning({ id: schema.event.id });
@@ -103,6 +108,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
       })),
     );
   }
+  if (needs.length) await db.insert(schema.eventNeed).values(needs.map((n) => ({ eventId: ev.id, bundleId: n.bundleId })));
   await addDefaultAttendees(ev.id);
   if (previousEventId) await copyBoardFromEvent(previousEventId, ev.id);
   await recomputeEvent(ev.id);
@@ -398,5 +404,39 @@ export async function addAttendee(fd: FormData) {
   await recomputeEvent(eventId);
   const [p] = await db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, personId));
   await logChange("event", eventId, `Résztvevő hozzáadva: ${p?.name ?? "?"}`);
+  revalidatePath(`/esemenyek/${eventId}`);
+}
+
+// ---------- gear list ----------
+
+/** Edit the event's gear list: add / remove one bundle, add a gear template's bundles, or clear it. */
+export async function needAction(fd: FormData) {
+  await requireAuth();
+  const eventId = String(fd.get("eventId") ?? "");
+  const op = String(fd.get("op") ?? "");
+  const bundleId = String(fd.get("bundleId") ?? "");
+  const templateId = String(fd.get("gearTemplateId") ?? "");
+  if (!isUuid(eventId)) return;
+  const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+  if (!ev) return;
+  if (op === "add" && isUuid(bundleId)) {
+    const [b] = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, bundleId));
+    if (!b) return;
+    await db.insert(schema.eventNeed).values({ eventId, bundleId }).onConflictDoNothing();
+    await logChange("event", eventId, `${ev.title}: kell ${b.name}`);
+  } else if (op === "remove" && isUuid(bundleId)) {
+    const [b] = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, bundleId));
+    await db.delete(schema.eventNeed).where(and(eq(schema.eventNeed.eventId, eventId), eq(schema.eventNeed.bundleId, bundleId)));
+    await logChange("event", eventId, `${ev.title}: nem kell ${b?.name ?? "?"}`);
+  } else if (op === "template" && isUuid(templateId)) {
+    const [t] = await db.select({ name: schema.gearTemplate.name }).from(schema.gearTemplate).where(eq(schema.gearTemplate.id, templateId));
+    if (!t) return;
+    const rows = await db.select({ bundleId: schema.gearTemplateBundle.bundleId }).from(schema.gearTemplateBundle).where(eq(schema.gearTemplateBundle.templateId, templateId));
+    if (rows.length) await db.insert(schema.eventNeed).values(rows.map((r) => ({ eventId, bundleId: r.bundleId }))).onConflictDoNothing();
+    await logChange("event", eventId, `${ev.title}: cucc lista kiegészítve a(z) „${t.name}” sablonból`);
+  } else if (op === "clear") {
+    await db.delete(schema.eventNeed).where(eq(schema.eventNeed.eventId, eventId));
+    await logChange("event", eventId, `${ev.title}: cucc lista törölve (minden cucc látszik)`);
+  } else return;
   revalidatePath(`/esemenyek/${eventId}`);
 }

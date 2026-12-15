@@ -7,7 +7,7 @@ export const LOG_GROUPS = {
   esemenyek: { label: "Események", entities: ["event"] },
   cuccok: { label: "Cuccok", entities: ["bundle"] },
   emberek: { label: "Emberek, autók", entities: ["person", "car"] },
-  egyeb: { label: "Helyszínek, sablonok, beállítások", entities: ["venue", "template", "settings"] },
+  egyeb: { label: "Helyszínek, sablonok, beállítások", entities: ["venue", "template", "gear_template", "settings"] },
 } as const;
 export type LogGroup = keyof typeof LOG_GROUPS;
 
@@ -18,6 +18,7 @@ const HREF: Record<string, string> = {
   car: "/autok/",
   venue: "/helyszinek/",
   template: "/sablonok/",
+  gear_template: "/sablonok/cucc/",
 };
 
 /** Link to what a log entry is about (null for deleted things / settings). */
@@ -44,7 +45,7 @@ export async function loadLog(opts: { group?: LogGroup; actorId?: string; entity
 
   // Which referenced things still exist (to link only to live pages).
   const ids = (entity: string) => [...new Set(rows.filter((r) => r.log.entity === entity && r.log.entityId).map((r) => r.log.entityId!))];
-  const tables = { event: schema.event, bundle: schema.bundle, person: schema.person, car: schema.car, venue: schema.venue, template: schema.template };
+  const tables = { event: schema.event, bundle: schema.bundle, person: schema.person, car: schema.car, venue: schema.venue, template: schema.template, gear_template: schema.gearTemplate };
   const alive = new Set<string>();
   await Promise.all(
     Object.entries(tables).map(async ([entity, table]) => {

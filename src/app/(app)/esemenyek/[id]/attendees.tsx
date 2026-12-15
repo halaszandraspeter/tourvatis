@@ -1,4 +1,8 @@
 import { Bike, Car, Footprints, TramFront, UserPlus } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { ACCENTS, type AccentKey } from "@/lib/colors";
+import { Users } from "lucide-react";
+import { SectionTitle } from "@/components/section-title";
 import type { Person } from "@/db/schema";
 import { AddressInput } from "@/components/address-input";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
@@ -30,7 +34,7 @@ export function AttendeeList({
   const google = hasGoogleKey();
   return (
     <section className="mt-6">
-      <h2 className="mb-1 font-semibold">Ki mikor induljon</h2>
+      <SectionTitle icon={Users} color="indigo" className="mb-1">Ki mikor induljon</SectionTitle>
       <p className="mb-2 text-xs text-muted-foreground">
         Saját úton: indulás = érkezés − menetidő − {arrivalBufferMin} perc ráhagyás. Sofőrök és felvett utasok ideje az autóból jön.
       </p>
@@ -45,16 +49,17 @@ export function AttendeeList({
                   <span className="w-12 shrink-0 font-mono tabular-nums">
                     {a.ep.attending ? (a.leaveAt ? formatTime(a.leaveAt) : "?") : "–"}
                   </span>
-                  <span className={cn("flex-1", !a.ep.attending && "line-through")}>
+                  <Avatar name={a.person.name} seed={a.person.id} pictureId={a.person.pictureId} size="sm" className={cn(!a.ep.attending && "opacity-50 grayscale")} />
+                  <span className={cn("min-w-0 flex-1", !a.ep.attending && "line-through")}>
                     {a.person.name}
                     {a.person.role === "crew" && <span className="ml-1 text-xs text-muted-foreground">({roleLabel.crew})</span>}
                   </span>
                   {a.ep.attending && (
                     <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
                       {a.plan.kind === "driver" ? (
-                        <><Car className="size-4" /> vezet · {a.car?.plate}</>
+                        <><Car className="size-4" /> vezet · <Plate car={a.car} /></>
                       ) : a.plan.kind === "pickup" ? (
-                        <><Car className="size-4" /> felveszik · {a.car?.plate}</>
+                        <><Car className="size-4" /> felveszik · <Plate car={a.car} /></>
                       ) : (
                         <><Icon className="size-4" /> {a.ep.travelMin != null ? `${a.ep.travelMin} p → ${place}` : place}</>
                       )}
@@ -139,4 +144,10 @@ export function AttendeeList({
       )}
     </section>
   );
+}
+
+function Plate({ car }: { car: { plate: string; color: AccentKey } | null }) {
+  if (!car) return <>?</>;
+  const a = ACCENTS[car.color];
+  return <span className={cn("rounded px-1 font-mono text-xs", a.soft, a.text)}>{car.plate}</span>;
 }

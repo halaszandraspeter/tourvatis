@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Avatar } from "@/components/avatar";
+import { SizeBadge } from "@/components/size-badge";
 import { asc, count, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
@@ -52,7 +54,7 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
               href={f.value ? `/cuccok?hol=${encodeURIComponent(f.value)}` : "/cuccok"}
               className={cn(
                 "rounded-full border px-3 py-1 text-sm",
-                hol === f.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                hol === f.value ? "border-amber-600 bg-amber-600 text-white" : "hover:bg-amber-50 dark:hover:bg-amber-950/40",
                 f.n === 0 && hol !== f.value && "text-muted-foreground",
               )}
             >
@@ -71,7 +73,9 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
             <ListRow
               key={bundle.id}
               href={`/cuccok/${bundle.id}`}
+              leading={<Avatar kind="bundle" name={bundle.name} pictureId={bundle.pictureId} size="md" />}
               title={bundle.name}
+              right={<SizeBadge size={bundle.size} />}
               meta={[
                 `most: ${nameLoc(current.get(bundle.id) ?? null)}`,
                 bundle.home === "practice_room" ? "helye: próbaterem" : `helye: ${homePerson ?? "?"} otthona`,

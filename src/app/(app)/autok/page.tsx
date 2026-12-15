@@ -1,13 +1,17 @@
 import { asc, eq } from "drizzle-orm";
+import { Avatar } from "@/components/avatar";
+import { loadCarColors } from "@/lib/car-colors";
+import { ACCENTS } from "@/lib/colors";
+import { cn } from "@/lib/utils";
 import { db, schema } from "@/db";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
 
 export default async function CarsPage() {
-  const cars = await db
+  const [cars, colors] = await Promise.all([db
     .select({ car: schema.car, owner: schema.person.name })
     .from(schema.car)
     .innerJoin(schema.person, eq(schema.car.ownerId, schema.person.id))
-    .orderBy(asc(schema.person.name), asc(schema.car.plate));
+    .orderBy(asc(schema.person.name), asc(schema.car.plate)), loadCarColors()]);
 
   return (
     <>
@@ -20,8 +24,13 @@ export default async function CarsPage() {
             <ListRow
               key={car.id}
               href={`/autok/${car.id}`}
-              title={<span className="font-mono tracking-wide">{car.plate}</span>}
-              meta={[owner, car.model, `${car.seats} ülés`].filter(Boolean).join(" · ")}
+              leading={<Avatar kind="car" name={car.plate} pictureId={car.pictureId} color={colors.get(car.id)} size="md" />}
+              title={
+                <span className={cn("rounded px-1.5 font-mono tracking-wide", ACCENTS[colors.get(car.id) ?? "slate"].soft, ACCENTS[colors.get(car.id) ?? "slate"].text)}>
+                  {car.plate}
+                </span>
+              }
+              meta={[owner, car.model, `${car.seats} ülés`, `csomagtartó: ${car.trunkSlots} ülésnyi`].filter(Boolean).join(" · ")}
             />
           ))}
         </div>

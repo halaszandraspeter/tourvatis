@@ -1,8 +1,9 @@
 import { asc, desc, eq, gte, lt } from "drizzle-orm";
+import { DateTile } from "@/components/date-tile";
 import { db, schema } from "@/db";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
 import { upcomingCutoff } from "@/lib/events";
-import { formatDayLong, formatTime } from "@/lib/time";
+import { formatTime } from "@/lib/time";
 
 export default async function EventsPage() {
   // An event counts as upcoming until 12 hours after the show starts.
@@ -17,13 +18,13 @@ export default async function EventsPage() {
     base().where(lt(schema.event.showStart, cutoff)).orderBy(desc(schema.event.showStart)).limit(30),
   ]);
 
-  const row = ({ event, venue }: (typeof upcoming)[number]) => (
+  const row = ({ event, venue }: (typeof upcoming)[number], isPast = false) => (
     <ListRow
       key={event.id}
       href={`/esemenyek/${event.id}`}
       title={event.title}
+      leading={<DateTile date={event.showStart} muted={isPast} />}
       meta={[
-        formatDayLong(event.showStart),
         `koncert ${formatTime(event.showStart)}`,
         venue,
         event.startMode === "previous_event" ? "↪ folytatás az előzőből" : null,
@@ -37,11 +38,11 @@ export default async function EventsPage() {
   return (
     <>
       <PageHeader title="Események" newHref="/esemenyek/uj" />
-      {upcoming.length === 0 ? <EmptyState>Nincs közelgő esemény.</EmptyState> : <div className="flex flex-col gap-2">{upcoming.map(row)}</div>}
+      {upcoming.length === 0 ? <EmptyState>Nincs közelgő esemény.</EmptyState> : <div className="flex flex-col gap-2">{upcoming.map((r) => row(r))}</div>}
       {past.length > 0 && (
         <>
           <h2 className="mt-8 mb-2 text-sm font-semibold text-muted-foreground">Korábbiak</h2>
-          <div className="flex flex-col gap-2 opacity-70">{past.map(row)}</div>
+          <div className="flex flex-col gap-2 opacity-70">{past.map((r) => row(r, true))}</div>
         </>
       )}
     </>

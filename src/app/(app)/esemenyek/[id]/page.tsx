@@ -1,4 +1,6 @@
 import { Fragment } from "react";
+import { Clock, History } from "lucide-react";
+import { SectionTitle } from "@/components/section-title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
@@ -26,6 +28,7 @@ import { requireMe } from "@/lib/session";
 import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
 import { AttendeeList } from "./attendees";
 import { CarBoards } from "./car-board";
+import { GearList } from "./gear-list";
 import { StepRow } from "./step-row";
 
 export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
@@ -34,8 +37,8 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
-  const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next } = data;
-  const [venues, people, me, earlier, log] = await Promise.all([
+  const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next, needs } = data;
+  const [venues, people, me, earlier, log, allBundles, gearTemplates] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
@@ -50,7 +53,10 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       .orderBy(desc(schema.event.showStart))
       .limit(20),
     loadLog({ entityId: id, limit: 8 }),
+    db.select({ id: schema.bundle.id, name: schema.bundle.name }).from(schema.bundle).orderBy(asc(schema.bundle.name)),
+    db.select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name }).from(schema.gearTemplate).orderBy(asc(schema.gearTemplate.name)),
   ]);
+  const neededIds = new Set(needs.map((n) => n.bundleId));
   const attendeeIds = new Set(attendees.map((a) => a.person.id));
   const others = people.filter((p) => !attendeeIds.has(p.id));
   // Everyone active who is not coming yet: putting them into a car adds them to the event.
@@ -79,8 +85,11 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
     <div className="max-w-2xl">
       <PageHeader title={event.title} back="/esemenyek" />
 
-      <section className="mb-4 flex flex-col gap-2 rounded-xl border p-4 text-sm">
-        <div className="text-base font-medium capitalize">{formatDayLong(event.showStart)}</div>
+      <section className="mb-4 flex flex-col gap-2 rounded-xl border border-violet-200 bg-violet-50/40 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/20">
+        <div className="flex flex-wrap items-baseline gap-x-2 text-base font-medium">
+          <span className="capitalize">{formatDayLong(event.showStart)}</span>
+          <span className="rounded-md bg-violet-600 px-1.5 font-mono text-sm text-white tabular-nums">{formatTime(event.showStart)}</span>
+        </div>
         {venue ? (
           <>
             <div>
@@ -149,7 +158,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       )}
 
       <div className="mb-2 flex items-center gap-2">
-        <h2 className="font-semibold">Menetrend</h2>
+        <SectionTitle icon={Clock} color="sky">Menetrend</SectionTitle>
         <form action={refreshRoutes} className="ml-auto">
           <input type="hidden" name="id" value={event.id} />
           <SubmitButton variant="outline">
@@ -159,7 +168,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       </div>
       <p className="mb-2 text-xs text-muted-foreground">
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
-        {event.routesNote && <span className="text-amber-700"> {event.routesNote}</span>}
+        {event.routesNote && <span className="text-amber-800 dark:text-amber-400"> {event.routesNote}</span>}
       </p>
       {timeline.preload && (
         <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
@@ -212,19 +221,21 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         startLabel={startLabel}
       />
 
+      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} />
+
       <CarBoards
         eventId={event.id}
         boards={boards}
         endMode={event.endMode}
         returnMode={event.returnMode}
         initialLeg={leg === "back" ? "back" : "out"}
-        attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name }))}
+        attending={attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId }))}
         candidates={candidates}
       />
 
       {log.rows.length > 0 && (
         <section className="mt-6" data-testid="event-log">
-          <h2 className="mb-1 font-semibold">Legutóbbi változások</h2>
+          <SectionTitle icon={History} color="slate" className="mb-1">Legutóbbi változások</SectionTitle>
           <ul className="flex flex-col gap-0.5 text-sm">
             {log.rows.map(({ log: l, actor }) => (
               <li key={l.id}>

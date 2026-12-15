@@ -145,12 +145,16 @@ Mobile-first. *Napom* is the primary screen. Editing screens work on phones but 
 6. ✅ Gear moves (event-generated + manual), projected location, pre-fill, move instructions
 7. ✅ Chained events (start from the previous venue or a custom address, pre-filled board)
 8. ✅ Napom view (both trips, who rides with you, venue quick links, end of day, later gigs), change log (filters, day headers, links, per-event list)
-9. Deploy to Vercel
+9. ✅ Deploy to Vercel (push to main; production deploys apply migrations)
 
 ## Out of scope (v1)
-Personal accounts, calendar export (.ics), packing checklist ticking, car capacity/size checks, notifications, offline mode, edit-conflict handling.
+Personal accounts, calendar export (.ics), packing checklist ticking, notifications, offline mode, edit-conflict handling.
 
 ## Open points
 - Assumption: all active members attend by default, toggled per event. Crew are added per event.
 - Infra: set up by you, with guidance. Code uses `.env.local` placeholders until the keys exist.
 10. ✅ Weather at the venue (Google Weather API): hourly within 48 h, daily up to 10 days, on Napom and the event page
+11. ✅ Profile pictures (people, cars, gear; resized in the browser, stored in Postgres, served from `/kep/<id>` behind the password)
+12. ✅ Gear sizes (S/M/L) and boot space per car: a seat holds 1 large / 2 medium / 4 small; gear beyond the boot takes passenger seats, with an informative warning only
+13. ✅ Gear templates (`gear_template`) and per-event gear list (`event_need`); timeline and gear templates are both optional when creating an event
+14. ✅ Colour system: indigo brand, one colour per car (chosen or automatic), timeline phases (travel sky, gear amber, soundcheck teal, show violet), avatars; colour is never the only cue

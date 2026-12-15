@@ -11,6 +11,7 @@ import { roles, travelModes } from "@/lib/labels";
 import { logChange, requireAuth } from "@/lib/session";
 import { upcomingCutoff } from "@/lib/events";
 import { recomputeEvent } from "@/lib/recompute";
+import { savePictureFromForm } from "@/lib/pictures";
 
 const PersonForm = z.object({
   id: z.string().optional(),
@@ -46,7 +47,16 @@ export async function savePerson(_prev: ActionResult, fd: FormData): Promise<Act
     const same = await coordsFromSameAddress(address);
     if (same) ({ lat, lng } = same);
   }
-  const values = { ...rest, address, lat, lng };
+  const current = id
+    ? (await db.select({ pictureId: schema.person.pictureId }).from(schema.person).where(eq(schema.person.id, id)))[0]?.pictureId
+    : null;
+  let pictureId: string | null | undefined;
+  try {
+    pictureId = await savePictureFromForm(fd, current);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const values = { ...rest, address, lat, lng, ...(pictureId !== undefined ? { pictureId } : {}) };
 
   if (id) {
     await db.update(schema.person).set(values).where(eq(schema.person.id, id));
@@ -76,6 +86,7 @@ export async function deletePerson(_prev: ActionResult, fd: FormData): Promise<A
   const cars = await db.select({ id: schema.car.id }).from(schema.car).where(eq(schema.car.ownerId, id));
   if (cars.length) return { error: "Van autója – előbb töröld vagy add át az autót, vagy állítsd inaktívra." };
   const [p] = await db.delete(schema.person).where(eq(schema.person.id, id)).returning();
+  if (p?.pictureId) await db.delete(schema.picture).where(eq(schema.picture.id, p.pictureId));
   if (p) await logChange("person", id, `Személy törölve: ${p.name}`);
   revalidatePath("/emberek");
   redirect("/emberek");

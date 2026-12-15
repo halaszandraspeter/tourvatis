@@ -4,6 +4,8 @@ import type { Bundle, BundleItem } from "@/db/schema";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { PictureInput } from "@/components/picture-input";
+import { bundleSizeLabel, bundleSizes } from "@/lib/labels";
 import { saveBundle } from "./actions";
 
 export async function BundleForm({ bundle, items = [] }: { bundle?: Bundle; items?: BundleItem[] }) {
@@ -20,6 +22,19 @@ export async function BundleForm({ bundle, items = [] }: { bundle?: Bundle; item
       {bundle && <input type="hidden" name="id" value={bundle.id} />}
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={bundle?.name} required placeholder="pl. Dob hardver" />
+      </Field>
+      <PictureInput pictureId={bundle?.pictureId} />
+      <Field
+        label="Méret (opcionális)"
+        htmlFor="size"
+        hint="Ebből becsüljük, elfér-e a cucc az autóban: egy ülésnyi helyre 1 nagy, 2 közepes vagy 4 kicsi fér."
+      >
+        <NativeSelect id="size" name="size" defaultValue={bundle?.size ?? ""}>
+          <option value="">– nincs megadva –</option>
+          {bundleSizes.map((s) => (
+            <option key={s} value={s}>{bundleSizeLabel[s]}</option>
+          ))}
+        </NativeSelect>
       </Field>
       <Field
         label="Hol lakik alapból?"

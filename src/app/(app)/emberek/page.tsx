@@ -1,4 +1,5 @@
 import { asc, desc } from "drizzle-orm";
+import { Avatar } from "@/components/avatar";
 import { db, schema } from "@/db";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
@@ -23,6 +24,7 @@ export default async function PeoplePage() {
               href={`/emberek/${p.id}`}
               title={<span className={p.active ? "" : "text-muted-foreground line-through"}>{p.name}</span>}
               meta={[p.address ?? "nincs lakcím", travelModeLabel[p.travelMode]].join(" · ")}
+              leading={<Avatar name={p.name} seed={p.id} pictureId={p.pictureId} size="md" className={p.active ? "" : "opacity-50 grayscale"} />}
               right={<Badge variant={p.role === "member" ? "default" : "secondary"}>{roleLabel[p.role]}</Badge>}
             />
           ))}

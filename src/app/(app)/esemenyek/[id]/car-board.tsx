@@ -1,5 +1,7 @@
 "use client";
 
+import { Car as CarIcon } from "lucide-react";
+import { SectionTitle } from "@/components/section-title";
 import { createContext, useContext, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import {
   DndContext,
@@ -11,17 +13,21 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { GripVertical, Package, Trash2, User, X } from "lucide-react";
+import { AlertTriangle, GripVertical, Trash2, X } from "lucide-react";
 import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import type { Board, BoardCar } from "@/lib/events";
+import { Avatar } from "@/components/avatar";
+import { SizeBadge } from "@/components/size-badge";
+import type { Board, BoardBundle, BoardCar, BoardPerson } from "@/lib/events";
+import { cargoInfo, type CargoInfo } from "@/lib/cargo";
+import { ACCENTS } from "@/lib/colors";
 import { stopLabel } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { boardAction, boardFormAction } from "./board-actions";
 
 type Leg = "out" | "back";
-type Person = { personId: string; name: string };
+type Person = BoardPerson;
 /** Active people not coming yet; choosing one in a car adds them to the event. */
 type Candidate = Person & { crew: boolean };
 const CandidatesContext = createContext<Candidate[]>([]);
@@ -81,8 +87,8 @@ function applyMove(board: Board, m: Move): Board {
     return {
       ...board,
       cars: cars.filter((x) => x !== c),
-      poolPeople: [...board.poolPeople, ...(c.driver ? [c.driver] : []), ...c.passengers.map((p) => ({ personId: p.personId, name: p.name }))],
-      poolBundles: [...board.poolBundles, ...c.bundles.map((b) => ({ bundleId: b.bundleId, name: b.name }))],
+      poolPeople: [...board.poolPeople, ...(c.driver ? [c.driver] : []), ...c.passengers.map((p) => ({ personId: p.personId, name: p.name, pictureId: p.pictureId }))],
+      poolBundles: [...board.poolBundles, ...c.bundles.map((b) => ({ bundleId: b.bundleId, name: b.name, size: b.size, pictureId: b.pictureId }))],
     };
   }
   if (m.kind === "addCar") {
@@ -94,6 +100,9 @@ function applyMove(board: Board, m: Move): Board {
       plate: info.plate,
       model: null,
       seats: 0,
+      trunkSlots: 0,
+      color: info.color,
+      pictureId: null,
       driver: null,
       direct: false,
       passengers: [],
@@ -124,16 +133,17 @@ function applyMove(board: Board, m: Move): Board {
     if (!person) return board;
     let pool = board.poolPeople.filter((p) => p.personId !== m.personId);
     const target = m.to && cars.find((c) => c.eventCarId === m.to!.eventCarId);
-    if (!target) pool = [...pool, { personId: person.personId, name: person.name }];
+    const who = { personId: person.personId, name: person.name, pictureId: person.pictureId };
+    if (!target) pool = [...pool, who];
     else if (m.to!.role === "driver") {
       if (target.driver) pool = [...pool, target.driver];
-      target.driver = { personId: person.personId, name: person.name };
+      target.driver = who;
     } else {
-      target.passengers.push({ seatId: `tmp-${person.personId}`, personId: person.personId, name: person.name, stop: "none", at: null, address: null });
+      target.passengers.push({ seatId: `tmp-${person.personId}`, ...who, stop: "none", at: null, address: null });
     }
     return { ...board, cars, poolPeople: pool };
   }
-  let bundle = board.poolBundles.find((b) => b.bundleId === m.bundleId);
+  let bundle: BoardBundle | undefined = board.poolBundles.find((b) => b.bundleId === m.bundleId) ?? board.otherBundles.find((b) => b.bundleId === m.bundleId);
   for (const c of cars) {
     const i = c.bundles.findIndex((b) => b.bundleId === m.bundleId);
     if (i >= 0) {
@@ -143,10 +153,11 @@ function applyMove(board: Board, m: Move): Board {
   }
   if (!bundle) return board;
   let poolBundles = board.poolBundles.filter((b) => b.bundleId !== m.bundleId);
+  const otherBundles = board.otherBundles.filter((b) => b.bundleId !== m.bundleId);
   const target = m.to && cars.find((c) => c.eventCarId === m.to);
   if (target) target.bundles.push(bundle);
   else poolBundles = [...poolBundles, bundle];
-  return { ...board, cars, poolBundles };
+  return { ...board, cars, poolBundles, otherBundles };
 }
 
 function fd(fields: Record<string, string>) {
@@ -215,27 +226,74 @@ function Drop({ id, children, className }: { id: string; children: ReactNode; cl
 
 const t = (d: Date | null) => (d ? formatTime(d) : "?");
 
+/** Seats as boxes: people, gear spilling out of the boot, free seats, then the boot itself. */
+function SeatMap({ car, people, cargo }: { car: BoardCar; people: number; cargo: CargoInfo }) {
+  const a = ACCENTS[car.color];
+  const boxes = Array.from({ length: Math.max(car.seats, people + cargo.overflow) }, (_, i) => {
+    if (i < people) return i < car.seats - cargo.overflow ? "person" : "clash";
+    if (i >= car.seats - cargo.overflow && i < car.seats) return "gear";
+    return i < car.seats ? "free" : "clash";
+  });
+  // Gear that fits in the boot, per boot slot (0..1).
+  const inTrunk = Math.min(cargo.cargoSeats, car.trunkSlots);
+  return (
+    <div className="flex flex-wrap items-center gap-1" aria-hidden>
+      {boxes.map((k, i) => (
+        <span
+          key={i}
+          className={cn(
+            "size-3.5 rounded-sm border",
+            k === "person" && cn(a.dot, "border-transparent"),
+            k === "gear" && "border-amber-500 bg-amber-300 dark:bg-amber-600",
+            k === "clash" && "border-red-600 bg-red-500",
+            k === "free" && "border-dashed border-muted-foreground/40",
+          )}
+        />
+      ))}
+      {car.trunkSlots > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" />}
+      {Array.from({ length: car.trunkSlots }, (_, i) => {
+        const fill = Math.max(0, Math.min(1, inTrunk - i));
+        return (
+          <span key={`t${i}`} className="relative size-3.5 overflow-hidden rounded-sm border border-amber-400/70">
+            <span className="absolute inset-y-0 left-0 bg-amber-300 dark:bg-amber-600" style={{ width: `${fill * 100}%` }} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Board; eventId: string; attending: Person[] }) {
+  const a = ACCENTS[car.color];
   if (car.eventCarId.startsWith("tmp-")) {
     return (
-      <div className="flex flex-col gap-2 rounded-xl border p-3 opacity-60">
+      <div className={cn("flex flex-col gap-2 rounded-xl border border-t-4 p-3 opacity-60", a.border)}>
         <div className="font-mono font-semibold tracking-wide">{car.plate}</div>
         <div className="text-xs text-muted-foreground">Hozzáadás…</div>
       </div>
     );
   }
   const used = car.passengers.length + (car.driver ? 1 : 0);
+  const cargo = cargoInfo(car, car.bundles.map((b) => b.size), used);
   const leg = board.leg;
   const s = car.schedule;
+  const otherCars = board.cars.filter((o) => o.eventCarId !== car.eventCarId && o.bundles.length);
   return (
-    <Drop id={`car:${car.eventCarId}`} className="flex flex-col gap-2 rounded-xl border p-3">
+    <Drop id={`car:${car.eventCarId}`} className={cn("flex flex-col gap-2 rounded-xl border border-t-4 bg-card p-3", a.border)}>
       <div className="flex items-start gap-2">
-        <div className="flex-1">
-          <div className="font-mono font-semibold tracking-wide">{car.plate}</div>
-          <div className="text-xs text-muted-foreground">{car.model}</div>
+        <Avatar kind="car" name={car.plate} pictureId={car.pictureId} color={car.color} size="md" />
+        <div className="min-w-0 flex-1">
+          <div className={cn("inline-block rounded px-1.5 font-mono font-semibold tracking-wide", a.soft, a.text)}>{car.plate}</div>
+          <div className="truncate text-xs text-muted-foreground">{car.model}</div>
         </div>
-        <span className={cn("rounded-md px-1.5 py-0.5 text-xs tabular-nums", used > car.seats ? "bg-destructive/15 text-destructive" : "bg-muted")}>
-          {used}/{car.seats} ülés
+        <span
+          className={cn(
+            "rounded-md px-1.5 py-0.5 text-xs tabular-nums",
+            used > car.seats || cargo.tooMany ? "bg-destructive/15 font-medium text-destructive" : "bg-muted",
+          )}
+          title={cargo.overflow ? `A cucc miatt legfeljebb ${cargo.maxPeople} ember fér el` : undefined}
+        >
+          {used}/{cargo.overflow ? cargo.maxPeople : car.seats} ülés
         </span>
         <OpForm fields={{ op: "removeCar", eventCarId: car.eventCarId }}>
           <Button type="submit" variant="ghost" size="icon-sm" aria-label="Autó levétele">
@@ -243,11 +301,31 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
           </Button>
         </OpForm>
       </div>
+      <SeatMap car={car} people={used} cargo={cargo} />
+      {cargo.overflow > 0 && (
+        <p
+          className={cn(
+            "flex gap-1.5 rounded-md px-2 py-1.5 text-xs",
+            cargo.tooMany ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
+          )}
+          data-testid="cargo-warning"
+        >
+          <AlertTriangle className="mt-px size-3.5 shrink-0" />
+          <span>
+            A cucc nagyjából {cargo.cargoSeats.toLocaleString("hu-HU")} ülésnyi, a csomagtartóba {car.trunkSlots} fér: {cargo.overflow} ülést
+            elfoglal, így legfeljebb {cargo.maxPeople} ember fér el
+            {cargo.tooMany ? ` (most ${used}). Érdemes kevesebb embert ültetni ide vagy átpakolni.` : "."}
+          </span>
+        </p>
+      )}
 
-      <Drop id={`driver:${car.eventCarId}`} className="rounded-lg bg-muted/40 p-2">
+      <Drop id={`driver:${car.eventCarId}`} className={cn("rounded-lg p-2", a.soft)}>
         <OpForm fields={{ op: "setDriver", eventCarId: car.eventCarId }} className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Sofőr</span>
-          <AutoSelect name="personId" defaultValue={car.driver?.personId ?? ""} key={car.driver?.personId ?? "none"} aria-label="Sofőr">
+          {car.driver ? (
+            <Avatar name={car.driver.name} seed={car.driver.personId} pictureId={car.driver.pictureId} size="xs" />
+          ) : null}
+          <span className={cn("text-xs font-medium", a.text)}>Sofőr</span>
+          <AutoSelect name="personId" defaultValue={car.driver?.personId ?? ""} key={car.driver?.personId ?? "none"} aria-label="Sofőr" className="bg-background">
             <option value="">– nincs –</option>
             {attending.map((p) => (
               <option key={p.personId} value={p.personId}>{p.name}</option>
@@ -271,7 +349,7 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
           <Chip key={p.personId} id={`person:${p.personId}`}>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center gap-1.5">
-                <User className="size-4 shrink-0" />
+                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />
                 <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                 {p.stop !== "none" && <span className="font-mono text-xs text-muted-foreground tabular-nums">{t(p.at)}</span>}
                 <OpForm fields={{ op: "placePerson", eventId, leg, personId: p.personId, eventCarId: "" }}>
@@ -305,26 +383,27 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
 
       <div className="flex flex-col gap-1.5 border-t pt-2">
         {car.bundles.map((b) => (
-          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="bg-amber-50 dark:bg-amber-950/40">
-            <Package className="size-4 shrink-0" />
+          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
+            <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate">{b.name}</span>
               {b.hint && (
-                <span className={b.warn ? "truncate text-xs text-amber-700 dark:text-amber-400" : "truncate text-xs text-muted-foreground"}>
+                <span className={b.warn ? "truncate text-xs text-amber-800 dark:text-amber-400" : "truncate text-xs text-muted-foreground"}>
                   {b.hint}
                 </span>
               )}
             </span>
+            <SizeBadge size={b.size} />
             <OpForm fields={{ op: "placeBundle", eventId, leg, bundleId: b.bundleId, eventCarId: "" }}>
-              <Button type="submit" variant="ghost" size="icon-xs" aria-label="Kivétel">
+              <Button type="submit" variant="ghost" size="icon-xs" aria-label={`${b.name} kivétele`}>
                 <X />
               </Button>
             </OpForm>
           </Chip>
         ))}
-        {board.poolBundles.length + board.broughtBy.length > 0 || board.cars.some((o) => o.eventCarId !== car.eventCarId && o.bundles.length) ? (
+        {board.poolBundles.length + board.broughtBy.length + board.otherBundles.length > 0 || otherCars.length ? (
           <OpForm fields={{ op: "placeBundle", eventId, leg, eventCarId: car.eventCarId }}>
-            <AutoSelect name="bundleId" defaultValue="" aria-label="Cucc hozzáadása" className="text-muted-foreground">
+            <AutoSelect name="bundleId" defaultValue="" key={car.bundles.length} aria-label="Cucc hozzáadása" className="text-muted-foreground">
               <option value="">+ cucc</option>
               {board.poolBundles.map((b) => (
                 <option key={b.bundleId} value={b.bundleId}>{b.name}</option>
@@ -332,18 +411,26 @@ function CarCard({ car, board, eventId, attending }: { car: BoardCar; board: Boa
               {board.broughtBy.map((b) => (
                 <option key={b.bundleId} value={b.bundleId}>{b.name} ({b.personName} hozza)</option>
               ))}
-              {board.cars
-                .filter((o) => o.eventCarId !== car.eventCarId)
-                .flatMap((o) =>
-                  o.bundles.map((b) => (
-                    <option key={b.bundleId} value={b.bundleId}>{b.name} ({o.plate} autóból)</option>
-                  )),
-                )}
+              {otherCars.flatMap((o) =>
+                o.bundles.map((b) => (
+                  <option key={b.bundleId} value={b.bundleId}>{b.name} ({o.plate} autóból)</option>
+                )),
+              )}
+              {board.otherBundles.length > 0 && (
+                <optgroup label="Nincs a listán">
+                  {board.otherBundles.map((b) => (
+                    <option key={b.bundleId} value={b.bundleId}>{b.name}</option>
+                  ))}
+                </optgroup>
+              )}
             </AutoSelect>
           </OpForm>
         ) : null}
+        {cargo.unknown > 0 && (
+          <p className="text-xs text-muted-foreground">{cargo.unknown} cucc méretét nem adtátok meg, azt nem számoltuk a helynél.</p>
+        )}
       </div>
-      {car.routeNote && <p className="text-xs text-amber-700">{car.routeNote}</p>}
+      {car.routeNote && <p className="text-xs text-amber-800 dark:text-amber-400">{car.routeNote}</p>}
     </Drop>
   );
 }
@@ -399,7 +486,7 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
           <CarCard key={c.eventCarId} car={c} board={board} eventId={eventId} attending={attending} />
         ))}
         {board.availableCars.length > 0 && (
-          <OpForm fields={{ op: "addCar", eventId, leg: board.leg }} className="flex items-center rounded-xl border border-dashed p-3">
+          <OpForm fields={{ op: "addCar", eventId, leg: board.leg }} className="flex min-h-20 items-center rounded-xl border-2 border-dashed p-3">
             <AutoSelect name="carId" defaultValue="" aria-label="Autó hozzáadása">
               <option value="">+ autó hozzáadása</option>
               {board.availableCars.map((c) => (
@@ -415,12 +502,13 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
         <div className="flex flex-wrap gap-1.5">
           {board.poolPeople.map((p) => (
             <Chip key={p.personId} id={`person:${p.personId}`}>
-              <User className="size-4" /> {p.name}
+              <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" /> {p.name}
             </Chip>
           ))}
           {board.poolBundles.map((b) => (
-            <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="bg-amber-50 dark:bg-amber-950/40">
-              <Package className="size-4" /> {b.name}
+            <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
+              <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" /> {b.name}
+              <SizeBadge size={b.size} />
               {b.where && <span className="text-xs text-muted-foreground">· {b.where}</span>}
             </Chip>
           ))}
@@ -432,7 +520,7 @@ function BoardView({ board: serverBoard, eventId, attending }: { board: Board; e
           <ul className="mt-2 text-xs text-muted-foreground">
             {board.broughtBy.map((b) => (
               <li key={b.bundleId} data-brought={b.bundleId}>
-                <Package className="mr-1 inline size-3" />
+                <span className="mr-1 inline-block size-2 rounded-full bg-amber-500" />
                 {b.name}: {b.personName} hozza
               </li>
             ))}
@@ -477,7 +565,7 @@ export function CarBoards({
     <CandidatesContext.Provider value={candidates}>
     <section className="mt-6">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="font-semibold">Autók</h2>
+        <SectionTitle icon={CarIcon} color="emerald">Autók</SectionTitle>
         {showBack && (
           <div className="ml-auto flex rounded-lg border p-0.5 text-sm">
             {(["out", "back"] as const).map((l) => (
@@ -485,7 +573,7 @@ export function CarBoards({
                 key={l}
                 type="button"
                 onClick={() => setLeg(l)}
-                className={cn("rounded-md px-3 py-1", leg === l ? "bg-primary text-primary-foreground" : "text-muted-foreground")}
+                className={cn("rounded-md px-3 py-1", leg === l ? (l === "out" ? "bg-sky-600 text-white" : "bg-indigo-600 text-white") : "text-muted-foreground hover:bg-muted")}
               >
                 {l === "out" ? "Odaút" : "Visszaút"}
               </button>

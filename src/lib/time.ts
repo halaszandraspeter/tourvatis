@@ -88,3 +88,9 @@ export function normalizeTime(v: string): string | null {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
+
+/** Parts for a calendar tile: { month: "dec.", day: "20", weekday: "szo" } */
+export function dateParts(d: Date) {
+  const l = local(d);
+  return { month: format(l, "MMM", { locale: hu }), day: format(l, "d"), weekday: format(l, "EEEEEE", { locale: hu }) };
+}

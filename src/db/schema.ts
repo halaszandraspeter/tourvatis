@@ -40,6 +40,8 @@ export const seatStop = pgEnum("seat_stop", ["none", "home", "enroute"]);
 export const returnMode = pgEnum("return_mode", ["mirror", "custom"]);
 export const locationType = pgEnum("location_type", ["practice_room", "car", "person_home"]);
 export const moveSource = pgEnum("move_source", ["event", "manual"]);
+/** How much room a bundle takes: a seat holds 1 large, 2 medium or 4 small. */
+export const bundleSize = pgEnum("bundle_size", ["small", "medium", "large"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -56,8 +58,23 @@ const address = (prefix: string) => ({
   lng: doublePrecision(`${prefix}lng`),
 });
 
+/**
+ * Small profile pictures (resized in the browser to ~320px WebP), stored in the database so no
+ * extra storage service is needed. A changed picture gets a new row, so URLs can be cached forever.
+ */
+export const picture = pgTable("picture", {
+  id: uuid().primaryKey().defaultRandom(),
+  mime: text().notNull(),
+  /** base64 */
+  data: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+const pictureId = () => uuid("picture_id").references((): AnyPgColumn => picture.id, { onDelete: "set null" });
+
 export const person = pgTable("person", {
   id: uuid().primaryKey().defaultRandom(),
+  pictureId: pictureId(),
   name: text().notNull(),
   role: personRole().notNull().default("member"),
   phone: text(),
@@ -75,6 +92,11 @@ export const car = pgTable("car", {
   plate: text().notNull(),
   model: text(),
   seats: integer().notNull().default(5),
+  /** Room in the boot, counted in seats (people can't sit there). */
+  trunkSlots: integer("trunk_slots").notNull().default(2),
+  /** Palette key for telling cars apart on screen; null = automatic. */
+  color: text(),
+  pictureId: pictureId(),
   notes: text(),
   ...timestamps,
 });
@@ -85,6 +107,8 @@ export const bundle = pgTable("bundle", {
   home: bundleHome().notNull().default("practice_room"),
   /** Set when home = person_home. */
   homePersonId: uuid("home_person_id").references(() => person.id, { onDelete: "set null" }),
+  size: bundleSize(),
+  pictureId: pictureId(),
   notes: text(),
   ...timestamps,
 });
@@ -143,6 +167,28 @@ export const templateStep = pgTable("template_step", {
   bufferMin: integer("buffer_min").notNull().default(0),
   sort: integer().notNull().default(0),
 });
+
+/** A named set of bundles a kind of gig needs (e.g. "Full band", "Akusztik"). */
+export const gearTemplate = pgTable("gear_template", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  notes: text(),
+  ...timestamps,
+});
+
+export const gearTemplateBundle = pgTable(
+  "gear_template_bundle",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => gearTemplate.id, { onDelete: "cascade" }),
+    bundleId: uuid("bundle_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("gear_template_bundle_idx").on(t.templateId, t.bundleId)],
+);
 
 export const event = pgTable("event", {
   id: uuid().primaryKey().defaultRandom(),
@@ -223,6 +269,24 @@ export const eventStep = pgTable("event_step", {
 });
 
 /** A car used on one leg of an event. */
+/**
+ * The gear an event needs. When an event has any, only these show up as "not yet packed";
+ * when it has none, every bundle does (as before gear templates existed).
+ */
+export const eventNeed = pgTable(
+  "event_need",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    bundleId: uuid("bundle_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("event_need_idx").on(t.eventId, t.bundleId)],
+);
+
 export const eventCar = pgTable(
   "event_car",
   {
@@ -350,4 +414,6 @@ export type BundleMove = typeof bundleMove.$inferSelect;
 export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];
+export type BundleSize = (typeof bundleSize.enumValues)[number];
+export type GearTemplate = typeof gearTemplate.$inferSelect;
 export type StartMode = (typeof startMode.enumValues)[number];

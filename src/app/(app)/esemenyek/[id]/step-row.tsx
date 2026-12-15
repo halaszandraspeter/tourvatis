@@ -7,16 +7,18 @@ import { skipReasonLabel } from "@/lib/labels";
 import { isDrive, type ComputedStep } from "@/lib/timeline";
 import { formatDuration, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { phaseAccent } from "@/lib/phase";
 import { deleteStep, unpinStep, updateStep } from "../actions";
 
 export function StepRow({ step, warning }: { step: ComputedStep; warning?: string }) {
   const skipped = step.skipReason !== null;
   const shown = step.start ? formatTime(step.start) : "";
   const isShow = step.kind === "show";
+  const a = phaseAccent(step.kind);
 
   return (
     <li>
-      <details className="group rounded-xl border open:bg-muted/30">
+      <details className={cn("group overflow-hidden rounded-xl border open:bg-muted/30", isShow && !skipped && cn(a.border, a.soft))}>
         <summary
           className={cn(
             "flex cursor-pointer list-none items-center gap-3 px-3 py-2.5",
@@ -24,14 +26,15 @@ export function StepRow({ step, warning }: { step: ComputedStep; warning?: strin
             skipped && "text-muted-foreground",
           )}
         >
-          <span className={cn("w-12 shrink-0 font-mono tabular-nums", skipped && "line-through")}>{shown || "–"}</span>
+          <span className={cn("-my-2.5 -ml-3 w-1.5 self-stretch", skipped ? "bg-muted" : a.dot)} aria-hidden />
+          <span className={cn("w-12 shrink-0 font-mono tabular-nums", skipped && "line-through", isShow && !skipped && a.text)}>{shown || "–"}</span>
           <span className={cn("flex-1", skipped && "line-through")}>{step.label}</span>
-          {step.pinnedAt && !skipped && <Pin className="size-4 text-amber-600" aria-label="Kézzel rögzítve" />}
+          {step.pinnedAt && !skipped && <Pin className="size-4 text-orange-600 dark:text-orange-400" aria-label="Kézzel rögzítve" />}
           <span className="shrink-0 text-sm text-muted-foreground">
             {skipped ? skipReasonLabel[step.skipReason!] : step.effectiveMin > 0 ? formatDuration(step.effectiveMin) : ""}
           </span>
         </summary>
-        {warning && <p className="px-3 pb-2 text-sm text-amber-700">{warning}</p>}
+        {warning && <p className="px-3 pb-2 text-sm text-amber-800 dark:text-amber-400">{warning}</p>}
         {isDrive(step.kind) && !skipped && (
           <p className="px-3 pb-2 text-xs text-muted-foreground">
             {step.driveComputed ? "Google szerint" : "Becslés (még nincs számolt menetidő):"} {step.baseMin} perc

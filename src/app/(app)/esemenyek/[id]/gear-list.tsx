@@ -1,0 +1,132 @@
+"use client";
+
+import { SectionTitle } from "@/components/section-title";
+import { useTransition } from "react";
+import { CheckCircle2, Circle, Package, X } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { NativeSelect } from "@/components/form";
+import { SizeBadge } from "@/components/size-badge";
+import { Button } from "@/components/ui/button";
+import type { BundleSize } from "@/db/schema";
+import { ACCENTS, type AccentKey } from "@/lib/colors";
+import { cn } from "@/lib/utils";
+import { needAction } from "../actions";
+
+type Need = {
+  bundleId: string;
+  name: string;
+  size?: BundleSize | null;
+  pictureId?: string | null;
+  carPlate: string | null;
+  carColor: AccentKey | null;
+  broughtBy: string | null;
+};
+
+/** The event's gear list ("what we need"), with where each piece is packed on the way there. */
+export function GearList({
+  eventId,
+  needs,
+  addable,
+  templates,
+}: {
+  eventId: string;
+  needs: Need[];
+  addable: { id: string; name: string }[];
+  templates: { id: string; name: string }[];
+}) {
+  const [pending, start] = useTransition();
+  const run = (fields: Record<string, string>) => {
+    const fd = new FormData();
+    fd.set("eventId", eventId);
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+    start(() => needAction(fd));
+  };
+  const packed = needs.filter((n) => n.carPlate || n.broughtBy).length;
+
+  return (
+    <section className="mt-6" data-testid="gear-list">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <SectionTitle icon={Package} color="amber">Szükséges cuccok</SectionTitle>
+        {needs.length > 0 && (
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
+              packed === needs.length
+                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+            )}
+          >
+            {packed}/{needs.length} beosztva
+          </span>
+        )}
+        {pending && <span className="text-xs text-muted-foreground">Mentés…</span>}
+      </div>
+      {needs.length === 0 ? (
+        <p className="mb-2 text-sm text-muted-foreground">
+          Nincs cucc lista, ezért minden cucc megjelenik a beosztásnál. Válassz sablont vagy adj hozzá cuccokat, ha csak a szükségeseket akarod látni.
+        </p>
+      ) : (
+        <ul className="mb-2 grid gap-1.5 sm:grid-cols-2">
+          {needs.map((n) => {
+            const a = n.carColor ? ACCENTS[n.carColor] : null;
+            return (
+              <li key={n.bundleId} className="flex items-center gap-2 rounded-lg border px-2 py-1.5 text-sm">
+                {n.carPlate || n.broughtBy ? (
+                  <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-label="Beosztva" />
+                ) : (
+                  <Circle className="size-4 shrink-0 text-amber-500" aria-label="Még nincs autóban" />
+                )}
+                <Avatar kind="bundle" name={n.name} pictureId={n.pictureId} size="xs" />
+                <span className="min-w-0 flex-1 truncate">{n.name}</span>
+                <SizeBadge size={n.size} />
+                {n.carPlate && a ? (
+                  <span className={cn("rounded px-1.5 font-mono text-xs", a.soft, a.text)}>{n.carPlate}</span>
+                ) : n.broughtBy ? (
+                  <span className="text-xs text-muted-foreground">{n.broughtBy} hozza</span>
+                ) : (
+                  <span className="text-xs text-amber-800 dark:text-amber-400">nincs autóban</span>
+                )}
+                <Button type="button" variant="ghost" size="icon-xs" aria-label={`${n.name} levétele a listáról`} onClick={() => run({ op: "remove", bundleId: n.bundleId })}>
+                  <X />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {addable.length > 0 && (
+          <NativeSelect
+            aria-label="Cucc hozzáadása a listához"
+            value=""
+            onChange={(e) => e.currentTarget.value && run({ op: "add", bundleId: e.currentTarget.value })}
+            className="w-auto min-w-40"
+          >
+            <option value="">+ cucc a listára</option>
+            {addable.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </NativeSelect>
+        )}
+        {templates.length > 0 && (
+          <NativeSelect
+            aria-label="Cucc sablon hozzáadása"
+            value=""
+            onChange={(e) => e.currentTarget.value && run({ op: "template", gearTemplateId: e.currentTarget.value })}
+            className="w-auto min-w-40"
+          >
+            <option value="">+ sablon hozzáadása</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </NativeSelect>
+        )}
+        {needs.length > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => confirm("Törlöd a cucc listát? Utána minden cucc megjelenik.") && run({ op: "clear" })}>
+            Lista törlése
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}

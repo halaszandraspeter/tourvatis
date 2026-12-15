@@ -1,5 +1,6 @@
 import type { Person } from "@/db/schema";
 import { AddressInput } from "@/components/address-input";
+import { PictureInput } from "@/components/picture-input";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { hasGoogleKey } from "@/lib/google";
@@ -13,6 +14,7 @@ export function PersonForm({ person }: { person?: Person }) {
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={person?.name} required />
       </Field>
+      <PictureInput pictureId={person?.pictureId} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Szerep" htmlFor="role" hint="Csak tagoknak lehet autója, és ők jelennek meg a „Ki vagy?” listában.">
           <NativeSelect id="role" name="role" defaultValue={person?.role ?? "member"}>

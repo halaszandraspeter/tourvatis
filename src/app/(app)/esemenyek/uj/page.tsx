@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc, desc, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
-import { EmptyState, PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
 import { daysAgo, formatDateTime, toLocalInput } from "@/lib/time";
@@ -11,8 +11,9 @@ import { createEvent } from "../actions";
 export default async function NewEventPage({ searchParams }: PageProps<"/esemenyek/uj">) {
   const { from } = await searchParams;
   const since = daysAgo(30);
-  const [templates, venues, recent] = await Promise.all([
+  const [templates, gearTemplates, venues, recent] = await Promise.all([
     db.select({ id: schema.template.id, name: schema.template.name }).from(schema.template).orderBy(asc(schema.template.name)),
+    db.select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name }).from(schema.gearTemplate).orderBy(asc(schema.gearTemplate.name)),
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
@@ -28,11 +29,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
   return (
     <div className="max-w-xl">
       <PageHeader title="Új esemény" back="/esemenyek" />
-      {templates.length === 0 ? (
-        <EmptyState>
-          Előbb kell egy <Link href="/sablonok/uj" className="underline">sablon</Link>: abból számoljuk a nap menetrendjét.
-        </EmptyState>
-      ) : (
+      {(
         <ActionForm action={createEvent} submitLabel="Létrehozás">
           <Field label="Helyszín" htmlFor="venueId" hint={<Link href="/helyszinek/uj" className="underline">Új helyszín felvétele</Link>}>
             <NativeSelect id="venueId" name="venueId" defaultValue="">
@@ -45,9 +42,34 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
           <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
             <DateTime24 id="showStart" name="showStart" defaultValue={suggested} required />
           </Field>
-          <Field label="Sablon" htmlFor="templateId">
-            <NativeSelect id="templateId" name="templateId" defaultValue={templates[0].id}>
+          <Field
+            label="Menetrend sablon (opcionális)"
+            htmlFor="templateId"
+            hint={
+              templates.length ? "Ebből számoljuk a nap lépéseit a koncert kezdetéhez képest." : (
+                <>Még nincs menetrend sablon: <Link href="/sablonok/uj" className="underline">készíts egyet</Link>, vagy a lépéseket az eseménynél add hozzá.</>
+              )
+            }
+          >
+            <NativeSelect id="templateId" name="templateId" defaultValue={templates[0]?.id ?? ""}>
+              <option value="">– nincs (csak a koncert) –</option>
               {templates.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field
+            label="Cucc sablon (opcionális)"
+            htmlFor="gearTemplateId"
+            hint={
+              gearTemplates.length ? "Ezek a cuccok kellenek; a beosztásnál csak ezeket kéri. Később módosítható." : (
+                <>Még nincs cucc sablon: <Link href="/sablonok/cucc/uj" className="underline">készíts egyet</Link>. Nélküle minden cucc megjelenik.</>
+              )
+            }
+          >
+            <NativeSelect id="gearTemplateId" name="gearTemplateId" defaultValue={gearTemplates[0]?.id ?? ""}>
+              <option value="">– nincs (minden cucc) –</option>
+              {gearTemplates.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </NativeSelect>
