@@ -2,10 +2,10 @@
 
 import { SectionTitle } from "@/components/section-title";
 import { useTransition } from "react";
-import { AlertTriangle, CheckCircle2, Circle, Package, X } from "lucide-react";
-import { Avatar } from "@/components/avatar";
+import { AlertTriangle, CheckCircle2, Circle, Package } from "lucide-react";
+import { GearPicture } from "@/components/gear-picture";
+import { RemoveCorner } from "@/components/remove-corner";
 import { NativeSelect } from "@/components/form";
-import { SizeBadge } from "@/components/size-badge";
 import { Button } from "@/components/ui/button";
 import type { BundleSize } from "@/db/schema";
 import { ACCENTS, type AccentKey } from "@/lib/colors";
@@ -86,32 +86,41 @@ export function GearList({
           Nincs cucc lista, ezért minden cucc megjelenik a beosztásnál. Válassz sablont vagy adj hozzá cuccokat, ha csak a szükségeseket akarod látni.
         </p>
       ) : (
-        <ul className="mb-2 grid gap-1.5 sm:grid-cols-2">
+        <ul className="mb-2 flex flex-col gap-2">
           {needs.map((n) => {
             const a = n.carColor ? ACCENTS[n.carColor] : null;
+            const packed = Boolean(n.carPlate || n.broughtBy);
             return (
-              <li key={n.bundleId} className="flex items-center gap-2 rounded-lg border px-2 py-1.5 text-sm">
-                {n.carPlate || n.broughtBy ? (
-                  <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-label="Beosztva" />
-                ) : (
-                  <Circle className="size-4 shrink-0 text-amber-500" aria-label="Még nincs autóban" />
-                )}
-                <Avatar kind={n.container ? "container" : "bundle"} name={n.name} pictureId={n.pictureId} size="xs" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{n.name}</span>
+              <li key={n.bundleId} className="relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border bg-card p-2 pr-12 shadow-sm" data-need={n.name}>
+                <GearPicture pictureId={n.pictureId ?? null} name={n.name} kind={n.container ? "container" : "item"} size={n.size ?? null} className="size-16" />
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="truncate text-base font-medium">{n.name}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                    {packed ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-label="Beosztva" />
+                    ) : (
+                      <Circle className="size-4 shrink-0 text-amber-500" aria-label="Még nincs autóban" />
+                    )}
+                    {n.carPlate && a ? (
+                      <span className={cn("truncate rounded px-1.5 font-mono text-xs", a.soft, a.text)}>{n.carPlate}</span>
+                    ) : n.broughtBy ? (
+                      <span className="truncate text-xs text-muted-foreground">{n.broughtBy} hozza</span>
+                    ) : (
+                      <span className="truncate text-xs text-amber-800 dark:text-amber-400">nincs autóban</span>
+                    )}
+                  </span>
                   {n.container && n.contents?.length ? <span className="truncate text-xs text-muted-foreground">benne: {n.contents.join(", ")}</span> : null}
                 </span>
-                <SizeBadge size={n.size} />
-                {n.carPlate && a ? (
-                  <span className={cn("rounded px-1.5 font-mono text-xs", a.soft, a.text)}>{n.carPlate}</span>
-                ) : n.broughtBy ? (
-                  <span className="text-xs text-muted-foreground">{n.broughtBy} hozza</span>
-                ) : (
-                  <span className="text-xs text-amber-800 dark:text-amber-400">nincs autóban</span>
-                )}
-                <Button type="button" variant="ghost" size="icon-xs" aria-label={`${n.name} levétele a listáról`} onClick={() => run({ op: "remove", bundleId: n.bundleId })}>
-                  <X />
-                </Button>
+                <RemoveCorner
+                  label={`${n.name} levétele a listáról`}
+                  title="Leveszed a listáról?"
+                  confirmLabel="Igen, leveszem"
+                  note="A cucc megmarad, csak erre az eseményre nem kell."
+                  testId="need-remove"
+                  onConfirm={() => run({ op: "remove", bundleId: n.bundleId })}
+                >
+                  Leveszed a(z) <strong>{n.name}</strong> cuccot a szükséges cuccok listájáról?
+                </RemoveCorner>
               </li>
             );
           })}

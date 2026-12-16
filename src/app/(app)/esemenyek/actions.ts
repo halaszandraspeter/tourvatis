@@ -6,7 +6,7 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { addressShape, checkbox, isUuid, optNumber, optText, parseForm } from "@/lib/form-data";
+import { addressShape, checkbox, isUuid, optNumber, optText, parseForm, reqText } from "@/lib/form-data";
 import { moveCargos, movePlaces, travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
 import { copyBoardFromEvent, removePersonFromEvent } from "@/lib/board";
@@ -208,6 +208,34 @@ export async function updateEvent(_prev: ActionResult, fd: FormData): Promise<Ac
     );
   if (before.parkingAddress !== values.parkingAddress || before.parkingNotes !== values.parkingNotes) changes.push("parkolás");
   if (before.endMode !== values.endMode) changes.push(values.endMode === "continue" ? "tovább megyünk" : "vissza a próbaterembe");
+  await recomputeEvent(id);
+  await logChange("event", id, `${values.title}: ${changes.length ? changes.join(", ") : "adatok módosítva"}`);
+  revalidatePath(`/esemenyek/${id}`);
+  revalidatePath("/esemenyek");
+  return { ok: true };
+}
+
+const UpdateEventBasics = z.object({
+  id: z.uuid(),
+  title: reqText("Név kötelező"),
+  venueId: optUuid,
+  showStart: localDateTime("Add meg a koncert kezdetét"),
+});
+
+/** The event's edit popup: name, show start, venue. Times follow the new show start. */
+export async function updateEventBasics(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = parseForm(UpdateEventBasics, fd);
+  if (!parsed.success) return { error: parsed.error };
+  const { id, ...values } = parsed.data;
+  const [before] = await db.select().from(schema.event).where(eq(schema.event.id, id));
+  if (!before) return { error: "Az esemény nem létezik" };
+  await db.update(schema.event).set(values).where(eq(schema.event.id, id));
+  const changes: string[] = [];
+  if (before.title !== values.title) changes.push(`név: ${values.title}`);
+  if (before.showStart.getTime() !== values.showStart.getTime())
+    changes.push(`koncertkezdés ${formatDateTime(before.showStart)} → ${formatDateTime(values.showStart)}`);
+  if (before.venueId !== values.venueId) changes.push("helyszín");
   await recomputeEvent(id);
   await logChange("event", id, `${values.title}: ${changes.length ? changes.join(", ") : "adatok módosítva"}`);
   revalidatePath(`/esemenyek/${id}`);

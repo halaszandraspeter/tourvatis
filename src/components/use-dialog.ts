@@ -123,7 +123,13 @@ export function useDialog() {
   const open = useCallback(() => {
     const d = ref.current;
     if (!d || d.open) return;
+    // Opening must never move the page underneath (some phones scroll to the dialog's place).
+    const y = window.scrollY;
     d.showModal();
+    if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
+    requestAnimationFrame(() => {
+      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
+    });
     const e: Entry = {
       closeSilently: () => {
         entry.current = null;

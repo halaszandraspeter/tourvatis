@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useTransition, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { useRef, useTransition } from "react";
+import { Plus } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { SizeBadge } from "@/components/size-badge";
 import { PickDialog, type PickGroup } from "@/components/pick-dialog";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/modal";
-import { useDialog } from "@/components/use-dialog";
+import { RemoveCorner } from "@/components/remove-corner";
 import { Input } from "@/components/ui/input";
 import type { BundleSize } from "@/db/schema";
 import { addItemToContainers, addToContainer, createItemInContainer, removeFromContainer } from "./actions";
@@ -135,41 +134,5 @@ export function ItemContainers({ itemId, itemName, containers, candidates }: { i
         </p>
       )}
     </div>
-  );
-}
-
-/**
- * Remove button as a tab in the card's top-right corner (square outer corner, clipped by the
- * card's rounding — like the size badge on pictures), big enough for a thumb. Asks first.
- */
-function RemoveCorner({ label, disabled, onConfirm, children }: { label: string; disabled?: boolean; onConfirm: () => void; children: ReactNode }) {
-  const dialog = useDialog();
-  const { open, close } = dialog;
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        onClick={open}
-        className="absolute top-0 right-0 flex size-11 items-center justify-center rounded-bl-xl border-b border-l bg-muted/70 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:opacity-50"
-      >
-        <X className="size-5" />
-      </button>
-      <ConfirmDialog
-        dialog={dialog}
-        title="Kiveszed a csomagból?"
-        confirmLabel="Igen, kiveszem"
-        testId="unlink-confirm"
-        onConfirm={() => {
-          close();
-          onConfirm();
-        }}
-      >
-        <p>{children}</p>
-        <p className="mt-2 text-muted-foreground">Maga a tárgy megmarad, csak ebből a csomagból kerül ki.</p>
-      </ConfirmDialog>
-    </>
   );
 }

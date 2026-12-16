@@ -3,37 +3,35 @@ import { Clock, History } from "lucide-react";
 import { SectionTitle } from "@/components/section-title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
-import { AlertTriangle, ExternalLink, Phone, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { asc, eq } from "drizzle-orm";
+import { AlertTriangle, ExternalLink, MapPin, Pencil, Phone, Plus, RefreshCw } from "lucide-react";
+import { Modal } from "@/components/modal";
+import { ChoiceSheet } from "@/components/choice-sheet";
 import { db, schema } from "@/db";
-import { AddressInput } from "@/components/address-input";
 import { ActionForm, Field, NativeSelect, SubmitButton } from "@/components/form";
 import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
 import { WeatherSummary, WithWeather } from "@/components/weather";
 import { weatherPlaces } from "@/lib/weather";
 import type { TimelineWeather } from "@/lib/weather";
-import { AutoSaveForm } from "@/components/autosave-form";
 import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
-import { Textarea } from "@/components/ui/textarea";
 import { loadEvent } from "@/lib/events";
 import { loadLog } from "@/lib/changelog";
 import { isUuid } from "@/lib/form-data";
-import { hasGoogleKey, mapsLink } from "@/lib/google";
-import { endModeLabel, movePlaceLabel, movePlaces, startModeLabel, stepKindLabel } from "@/lib/labels";
+import { mapsLink } from "@/lib/google";
+import { movePlaceLabel, movePlaces, stepKindLabel } from "@/lib/labels";
 import type { Board } from "@/lib/events";
 import type { TimelineWarning } from "@/lib/timeline";
 import { formatDateTime, formatDayLong, formatTime, now, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
-import { addStep, deleteEvent, refreshRoutes, updateEvent } from "../actions";
+import { addStep, deleteEvent, refreshRoutes, updateEventBasics } from "../actions";
 import { AttendeeList } from "./attendees";
 import { MoveBoard } from "./car-board";
 import { GearList } from "./gear-list";
 import { TimelineView } from "./timeline-view";
-import { KeyTimes } from "@/components/key-times";
 
 /** "2 autó · 3 saját úton": what a move's board says at a glance. */
 function summaryOf(b: Board) {
@@ -51,7 +49,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
   const data = await loadEvent(id);
   if (!data) notFound();
   const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next, needs, needDuplicates } = data;
-  const [venues, people, me, earlier, log, allBundles, gearTemplates] = await Promise.all([
+  const [venues, people, me, log, allBundles, gearTemplates] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
@@ -59,12 +57,6 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
       .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
     requireMe(),
-    db
-      .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
-      .from(schema.event)
-      .where(and(lt(schema.event.showStart, event.showStart), ne(schema.event.id, event.id)))
-      .orderBy(desc(schema.event.showStart))
-      .limit(20),
     loadLog({ entityId: id, limit: 8 }),
     db.select({ id: schema.bundle.id, name: schema.bundle.name }).from(schema.bundle).orderBy(asc(schema.bundle.name)),
     db.select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name }).from(schema.gearTemplate).orderBy(asc(schema.gearTemplate.name)),
@@ -78,10 +70,20 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
 
   const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
   const attendingPeople = attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId }));
+  // Who / what stays behind on a band trip: people not in a car, and needed gear not packed
+  // (without a gear list on the first gear trip, "needed" would be everything, so skip it then).
+  const firstGearStep = boards.find((b) => b.gear)?.stepId;
+  const leftBehind = (b: (typeof boards)[number]) =>
+    b.moveType !== "band"
+      ? []
+      : [
+          ...b.poolPeople.map((p) => p.name),
+          ...(b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles.map((x) => x.name) : []),
+        ];
   const moves = new Map(
     boards.map((b) => [
       b.stepId,
-      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b) },
+      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b), left: leftBehind(b) },
     ]),
   );
   const warningText = (w: TimelineWarning) =>
@@ -110,7 +112,32 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
 
   return (
     <div className="max-w-2xl">
-      <PageHeader title={event.title} back="/esemenyek" />
+      <PageHeader title={event.title} back="/esemenyek">
+        <Modal label="Esemény szerkesztése" iconOnly icon={<Pencil />} title="Esemény szerkesztése" testId="edit">
+          <ActionForm action={updateEventBasics} footer={<DeleteButton action={deleteEvent} id={event.id} name={event.title} redirectTo="/esemenyek" />}>
+            <input type="hidden" name="id" value={event.id} />
+            <Field label="Név" htmlFor="title">
+              <Input id="title" name="title" defaultValue={event.title} required />
+            </Field>
+            <Field label="Koncert kezdete" htmlFor="showStart">
+              <DateTime24 id="showStart" name="showStart" defaultValue={toLocalInput(event.showStart)} required />
+            </Field>
+            <Field label="Helyszín" htmlFor="venueId">
+              <ChoiceSheet
+                name="venueId"
+                id="venueId"
+                title="Helyszín"
+                testId="venue"
+                defaultValue={event.venueId ?? ""}
+                choices={[
+                  { value: "", label: "Nincs helyszín", icon: <MapPin className="size-5 shrink-0 text-muted-foreground" aria-hidden /> },
+                  ...venues.map((v) => ({ value: v.id, label: v.name, icon: <MapPin className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /> })),
+                ]}
+              />
+            </Field>
+          </ActionForm>
+        </Modal>
+      </PageHeader>
 
       <section className="mb-4 flex flex-col gap-2 rounded-xl border border-violet-200 bg-violet-50/40 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/20">
         <div className="flex flex-wrap items-baseline gap-x-2 text-base font-medium">
@@ -196,7 +223,6 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
         {event.routesNote && <span className="text-amber-800 dark:text-amber-400"> {event.routesNote}</span>}
       </p>
-      <KeyTimes steps={timeline.steps} className="mb-3" />
       {timeline.preload && (
         <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
           <span className="font-medium capitalize">{formatDayLong(timeline.preload.start)}</span>
@@ -270,120 +296,24 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
 
 
       {log.rows.length > 0 && (
-        <section className="mt-6" data-testid="event-log">
-          <SectionTitle icon={History} color="slate" className="mb-1">Legutóbbi változások</SectionTitle>
-          <ul className="flex flex-col gap-0.5 text-sm">
-            {log.rows.map(({ log: l, actor }) => (
-              <li key={l.id}>
-                <span className="text-muted-foreground tabular-nums">{formatDateTime(l.at)}</span>{" "}
-                <span className="font-medium">{actor ?? "?"}</span>: {l.summary}
-              </li>
-            ))}
-          </ul>
-          {log.more && <Link href="/naplo?mi=esemenyek" className="text-sm underline">Teljes napló</Link>}
-        </section>
+        <details className="mt-6 rounded-xl border" data-testid="event-log">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
+            <History className="size-4" /> Legutóbbi változások
+          </summary>
+          <div className="border-t p-3">
+            <ul className="flex flex-col gap-0.5 text-sm">
+              {log.rows.map(({ log: l, actor }) => (
+                <li key={l.id}>
+                  <span className="text-muted-foreground tabular-nums">{formatDateTime(l.at)}</span>{" "}
+                  <span className="font-medium">{actor ?? "?"}</span>: {l.summary}
+                </li>
+              ))}
+            </ul>
+            {log.more && <Link href="/naplo?mi=esemenyek" className="text-sm underline">Teljes napló</Link>}
+          </div>
+        </details>
       )}
 
-      <details className="mt-6 rounded-xl border">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
-          <Settings2 className="size-4" /> Esemény adatai
-        </summary>
-        <div className="border-t p-3">
-          <AutoSaveForm action={updateEvent}>
-            <input type="hidden" name="id" value={event.id} />
-            <Field label="Név" htmlFor="title">
-              <Input id="title" name="title" defaultValue={event.title} required />
-            </Field>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Koncert kezdete" htmlFor="showStart">
-                <DateTime24 id="showStart" name="showStart" defaultValue={toLocalInput(event.showStart)} required />
-              </Field>
-              <Field label="Helyszín" htmlFor="venueId">
-                <NativeSelect id="venueId" name="venueId" defaultValue={event.venueId ?? ""}>
-                  <option value="">–</option>
-                  {venues.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-            </div>
-            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
-              <Field label="Parkolás helye" htmlFor="parking" hint="Google-címként, hogy térképen megnyíljon.">
-                <AddressInput
-                  id="parking"
-                  prefix="parking"
-                  defaultAddress={event.parkingAddress}
-                  defaultLat={event.parkingLat}
-                  defaultLng={event.parkingLng}
-                  googleEnabled={hasGoogleKey()}
-                  placeholder="Parkoló címe"
-                />
-              </Field>
-              <Field
-                label="Parkolási megjegyzés"
-                htmlFor="parkingNotes"
-                hint={venue?.parkingNotes ? `Üresen hagyva a helyszínét mutatjuk: „${venue.parkingNotes}”` : undefined}
-              >
-                <Textarea id="parkingNotes" name="parkingNotes" defaultValue={event.parkingNotes ?? ""} placeholder="pl. hátsó kapu, csengess a portán" />
-              </Field>
-            </fieldset>
-            <Field label="A nap vége" htmlFor="endMode">
-              <NativeSelect id="endMode" name="endMode" defaultValue={event.endMode}>
-                <option value="return">{endModeLabel.return}</option>
-                <option value="continue">{endModeLabel.continue}</option>
-              </NativeSelect>
-            </Field>
-            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
-              <Field label="Honnan indulunk?" htmlFor="startMode">
-                <NativeSelect id="startMode" name="startMode" defaultValue={event.startMode}>
-                  <option value="practice_room">{startModeLabel.practice_room}</option>
-                  <option value="previous_event">{startModeLabel.previous_event}</option>
-                  <option value="custom">{startModeLabel.custom}</option>
-                </NativeSelect>
-              </Field>
-              <Field label="Előző esemény" htmlFor="previousEventId" hint="Ha az előző esemény helyszínéről indulunk. Annak a vége „tovább” lesz.">
-                <NativeSelect id="previousEventId" name="previousEventId" defaultValue={event.previousEventId ?? ""}>
-                  <option value="">–</option>
-                  {earlier.map((e) => (
-                    <option key={e.id} value={e.id}>{e.title} ({formatDateTime(e.showStart)})</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field label="Egyéni indulási cím" htmlFor="address" hint="Pl. a szállás. Csak „Egyéni cím” esetén számít.">
-                <AddressInput
-                  defaultAddress={event.startAddress}
-                  defaultLat={event.startLat}
-                  defaultLng={event.startLng}
-                  googleEnabled={hasGoogleKey()}
-                  placeholder="Szállás címe"
-                />
-              </Field>
-              <p className="text-xs text-muted-foreground">Ha nem a próbateremből indulunk, a bepakolás kimarad: a cucc már az autókban van.</p>
-            </fieldset>
-            <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input type="checkbox" name="preload" defaultChecked={event.preloadStart != null} className="size-4" />
-                Bepakolás egy korábbi napon
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Mikor" htmlFor="preloadStart">
-                  <DateTime24 id="preloadStart" name="preloadStart" defaultValue={toLocalInput(event.preloadStart)} />
-                </Field>
-                <Field label="Időtartam (perc)" htmlFor="preloadDurationMin">
-                  <Input id="preloadDurationMin" name="preloadDurationMin" type="number" min={0} defaultValue={event.preloadDurationMin ?? 45} />
-                </Field>
-              </div>
-              <p className="text-xs text-muted-foreground">Ilyenkor a koncert napján a bepakolás lépés kimarad.</p>
-            </fieldset>
-            <Field label="Megjegyzés" htmlFor="notes">
-              <Textarea id="notes" name="notes" defaultValue={event.notes ?? ""} />
-            </Field>
-          </AutoSaveForm>
-          <div className="mt-4 border-t pt-4">
-            <DeleteButton action={deleteEvent} id={event.id} name={event.title} redirectTo="/esemenyek" />
-          </div>
-        </div>
-      </details>
     </div>
   );
 }

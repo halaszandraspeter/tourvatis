@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import { ChevronDown, Pin, PinOff, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Pin, PinOff, Trash2 } from "lucide-react";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { AddressInput } from "@/components/address-input";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ function StepEditForm({ step }: { step: ComputedStep }) {
         <input type="hidden" name="shownTime" value={shown} />
         <input type="hidden" name="computedStart" value={step.start?.toISOString() ?? ""} />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Field label={move ? "Indulás" : "Kezdés"} htmlFor={`time-${step.id}`} hint={isShow ? "Az esemény adatainál módosítható." : "Átírva rögzül."}>
+          <Field label={move ? "Indulás" : "Kezdés"} htmlFor={`time-${step.id}`} hint={isShow ? "A fenti ceruzával (szerkesztés) módosítható." : "Átírva rögzül."}>
             <Time24 id={`time-${step.id}`} name="time" defaultValue={shown} disabled={isShow || skipped} />
           </Field>
           {homes ? (
@@ -231,19 +231,17 @@ export function DriveConnector({
   to,
   status,
   board,
-  summary,
+  left,
 }: {
   step: ComputedStep;
   from: string;
   to: string;
   status: StepStatus | null;
   board?: ReactNode;
-  summary?: string | null;
+  /** people and needed gear not in any car of this trip */
+  left?: string[];
 }) {
   const skipped = step.skipReason !== null;
-  // Trips from or to the homes: everyone travels on their own schedule, the step is the meeting
-  // (or leaving) window at the shared end of the trip.
-  const personal = step.moveType === "gather" || step.moveType === "disperse";
   return (
     <li
       data-step={step.kind}
@@ -259,8 +257,6 @@ export function DriveConnector({
         ) : (
           <>
             <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
-            {/* Like the other cards: until when (gathering window, or arrival). */}
-            {step.end && <span className="text-xs text-muted-foreground tabular-nums">–{formatTime(step.end)}</span>}
           </>
         )}
       </span>
@@ -292,38 +288,27 @@ export function DriveConnector({
                 {step.label} – {skipReasonLabel[step.skipReason!]}
               </span>
             ) : (
-              // Closed: just the step's name (the places are the pins on the line); details inside.
-              <span className="text-base">
-                <span className="font-medium">{step.label}</span>
-                {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
-              </span>
+              // Closed: just the step's name (the places are the pins on the line), plus a warning
+              // when people or needed gear would stay behind.
+              <>
+                <span className="text-base">
+                  <span className="font-medium">{step.label}</span>
+                  {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
+                </span>
+                {left && left.length > 0 && (
+                  <span className="flex items-start gap-1 text-xs text-amber-800 dark:text-amber-400" data-testid="left-behind">
+                    <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+                    <span>
+                      Lemarad: {left.join(", ")} ({left.length})
+                    </span>
+                  </span>
+                )}
+              </>
             )}
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <div className="mb-1 overflow-hidden rounded-xl border bg-muted/30">
-          {!skipped && (
-            <div className="flex flex-col gap-0.5 border-b px-3 py-2 text-xs text-muted-foreground" data-testid="move-details">
-              <span>
-                {from} → {to}
-              </span>
-              {personal ? (
-                <span>
-                  {step.moveType === "gather"
-                    ? `mindenki otthonról indul, a saját idejében · ${formatDuration(step.effectiveMin)} gyülekező`
-                    : "mindenki hazaindul, a saját idejében"}
-                </span>
-              ) : (
-                <span>
-                  <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
-                  {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
-                  {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
-                  {step.pinnedAt && " · rögzített indulás"}
-                </span>
-              )}
-              {summary && <span data-testid="move-summary">{summary}</span>}
-            </div>
-          )}
           {board && !skipped && <div className="p-3">{board}</div>}
           <StepSettings step={step} />
         </div>
