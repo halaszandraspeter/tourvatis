@@ -28,7 +28,9 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
     { href: "/ki-vagy", label: "Váltás másik emberre", icon: Repeat, testId: "me-switch" },
   ];
   return (
-    <div className="relative ml-auto">
+    // On phones, my picture lines up with the "Több" tab below (centre 10% from the right edge;
+    // the header has 1rem padding and the picture is 36px wide).
+    <div className="relative ml-auto mr-[calc(10vw-2.125rem)] md:mr-0">
       <button
         type="button"
         onClick={toggle}
@@ -48,7 +50,8 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         data-testid="me-menu"
         aria-hidden={!open}
         className={cn(
-          "absolute top-full right-0 z-40 mt-7 flex flex-col items-end gap-2.5 transition-all duration-200",
+          // Round icons (48px) centred under the 36px picture.
+          "absolute top-full -right-1.5 z-40 mt-7 flex flex-col items-end gap-2.5 transition-all duration-200",
           open ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0",
         )}
       >

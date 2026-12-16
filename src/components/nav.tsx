@@ -74,7 +74,9 @@ export function MobileNav() {
         id="more-menu"
         data-testid="more-menu"
         className={cn(
-          "fixed right-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2.5 transition-all duration-200 md:hidden",
+          // The round icons (48px) are centred on the "Több" tab: the last of five columns, its
+          // centre 10% of the width from the right edge.
+          "fixed right-[calc(10vw-1.5rem)] bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2.5 transition-all duration-200 md:hidden",
           open ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
         )}
         aria-hidden={!open}
