@@ -30,7 +30,7 @@ export function GearPicture({
   const Icon = kind === "container" ? Briefcase : Package;
   return (
     <div
-      className={cn("relative shrink-0 overflow-hidden border border-amber-500/30 bg-amber-500/10", big ? "aspect-square w-full rounded-xl" : "size-20 rounded-lg", className)}
+      className={cn("relative isolate shrink-0 overflow-hidden bg-amber-500/10", big ? "aspect-square w-full rounded-xl" : "size-20 rounded-lg", className)}
       data-testid={big ? "gear-picture" : undefined}
     >
       {pictureId ? (
@@ -41,11 +41,14 @@ export function GearPicture({
           <Icon className={big ? "size-20" : "size-8"} />
         </span>
       )}
-      {/* Overlays sit a little inside the edge, so no sliver of the photo shows around rounded corners. */}
+      {/* Corner labels have square outer corners: the picture's own clip rounds them, so their
+          edges meet the picture's edge exactly. */}
       {showKind && (
-        <span className="absolute top-2.5 left-2.5 rounded-md bg-black/75 px-2.5 py-1 text-sm font-medium text-white">{gearKindLabel[kind]}</span>
+        <span className="absolute top-0 left-0 rounded-br-lg bg-black/75 px-3 py-1 text-sm font-medium text-white">{gearKindLabel[kind]}</span>
       )}
-      {size && <SizeBadge size={size} big={big} className={cn("absolute shadow-sm", big ? "right-2.5 bottom-2.5" : "right-1.5 bottom-1.5")} />}
+      {size && <SizeBadge size={size} big={big} corner />}
+      {/* The frame is drawn on top of everything, so it also covers the anti-aliased edge. */}
+      <span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-amber-500/30 ring-inset" aria-hidden />
     </div>
   );
 }

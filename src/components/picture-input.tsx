@@ -81,10 +81,11 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
       return clamp({ zoom: z, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, img, f);
     });
 
-  const choose = async (file: File) => {
+  /** Open the crop popup for a photo (a newly chosen file, or the saved picture). */
+  const startCrop = async (source: Blob) => {
     try {
       setError(null);
-      const url = URL.createObjectURL(file);
+      const url = URL.createObjectURL(source);
       const el = new Image();
       el.src = url;
       await el.decode();
@@ -107,7 +108,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-4">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
@@ -117,30 +118,50 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
           {/* eslint-disable-next-line @next/next/no-img-element -- local preview / own route */}
           {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-7" />}
         </button>
-        <div className="flex flex-col gap-1.5">
-          <Button type="button" variant="outline" size="lg" onClick={() => fileRef.current?.click()}>
-            <ImagePlus /> {preview ? "Csere" : "Kép választása"}
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="icon-lg" className="size-11" onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
+            <ImagePlus />
           </Button>
-          {data && img && (
-            <Button type="button" variant="ghost" size="lg" onClick={openCrop}>
-              <Crop /> Kivágás igazítása
-            </Button>
-          )}
-          {preview && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="lg"
-              onClick={() => {
-                setData("");
-                setImg(null);
-                setRemoved(true);
-                if (fileRef.current) fileRef.current.value = "";
-              }}
-            >
-              <Trash2 /> Eltávolítás
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            className="size-11"
+            disabled={!preview}
+            aria-label="Kivágás igazítása"
+            title="Kivágás igazítása"
+            data-testid="picture-crop"
+            onClick={async () => {
+              // A newly chosen photo is re-cropped from the original; a saved one from the saved square.
+              if (data && img) return openCrop();
+              if (!pictureId) return;
+              try {
+                void startCrop(await (await fetch(`/kep/${pictureId}`)).blob());
+              } catch {
+                setError("A képet nem sikerült betölteni.");
+              }
+            }}
+          >
+            <Crop />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            className="size-11 text-destructive hover:text-destructive"
+            disabled={!preview}
+            aria-label="Eltávolítás"
+            title="Eltávolítás"
+            data-testid="picture-remove"
+            onClick={() => {
+              setData("");
+              setImg(null);
+              setRemoved(true);
+              if (fileRef.current) fileRef.current.value = "";
+            }}
+          >
+            <Trash2 />
+          </Button>
         </div>
       </div>
       <input
@@ -151,7 +172,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
         data-testid="picture-file"
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
-          if (file) void choose(file);
+          if (file) void startCrop(file);
         }}
       />
       <input type="hidden" name="picture" value={data} />
