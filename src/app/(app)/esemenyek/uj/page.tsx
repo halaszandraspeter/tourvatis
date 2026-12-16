@@ -33,14 +33,20 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
   return (
     <div className="max-w-xl">
       <PageHeader title="Új esemény" back="/esemenyek" />
+      {/* Létrehozás stays muted while the rest of the form is (no venue yet). */}
       {(
-        <ActionForm action={createEvent} submitLabel="Létrehozás">
-          <Field label="Helyszín" htmlFor="venueId">
-            <VenuePicker
-              venues={venues.map((v) => ({ id: v.id, name: v.name, sub: v.address ? shortAddress(v.address) : null }))}
-              defaultValue={typeof venue === "string" && venues.some((v) => v.id === venue) ? venue : ""}
-            />
-          </Field>
+        <ActionForm
+          action={createEvent}
+          submitLabel="Létrehozás"
+          className="[&:has(fieldset:disabled)_button[type=submit]]:pointer-events-none [&:has(fieldset:disabled)_button[type=submit]]:opacity-40"
+        >
+          <label htmlFor="venueId" className="-mb-2 text-sm font-medium">
+            Helyszín
+          </label>
+          <VenuePicker
+            venues={venues.map((v) => ({ id: v.id, name: v.name, sub: v.address ? shortAddress(v.address) : null }))}
+            defaultValue={typeof venue === "string" && venues.some((v) => v.id === venue) ? venue : ""}
+          >
           <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
             <DateTime24 id="showStart" name="showStart" defaultValue={suggested} required />
           </Field>
@@ -103,6 +109,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
           <Field label="Név (opcionális)" htmlFor="title" hint="Alapból a helyszín neve.">
             <Input id="title" name="title" placeholder="pl. Csendháborítás fesztivál" />
           </Field>
+          </VenuePicker>
         </ActionForm>
       )}
     </div>

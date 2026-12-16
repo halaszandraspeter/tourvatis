@@ -14,7 +14,7 @@ export function BrandLink() {
       className="flex items-center gap-2.5 text-2xl font-bold tracking-tight"
       aria-label="Tourvatis – Napom"
       data-testid="brand"
-      onClick={(e) => closeMenusThen(e, () => router.push("/"))}
+      onClick={(e) => closeMenusThen(e, "/", router)}
     >
       <span className="text-4xl leading-none" aria-hidden>
         🍻

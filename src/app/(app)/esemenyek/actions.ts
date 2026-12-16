@@ -61,6 +61,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   const parsed = parseForm(CreateEvent, fd);
   if (!parsed.success) return { error: parsed.error };
   const { title, venueId, templateId, gearTemplateId, showStart, previousEventId } = parsed.data;
+  if (!venueId) return { error: "Válassz helyszínt" };
   if (previousEventId) {
     const err = await linkPrevious(previousEventId, null, showStart);
     if (err) return { error: err };

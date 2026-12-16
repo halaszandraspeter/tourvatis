@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useCloseMenusThen, useMenu } from "@/components/menus";
+import { navigateFromMenu, useCloseMenusThen, useMenu } from "@/components/menus";
 import { CalendarDays, Car, History, LayoutList, MapPin, Menu, Package, Settings, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +89,7 @@ export function MobileNav() {
             className="flex items-center gap-3"
             onClick={(e) => {
               e.preventDefault();
-              close(() => router.push(href));
+              navigateFromMenu(href, router);
             }}
             data-testid={`more-${href.slice(1)}`}
           >
@@ -114,7 +114,7 @@ export function MobileNav() {
               href={href}
               aria-current={on ? "page" : undefined}
               className={cn(TAB, on && "font-medium text-primary")}
-              onClick={(e) => closeMenusThen(e, () => router.push(href))}
+              onClick={(e) => closeMenusThen(e, href, router)}
             >
               <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", on && "bg-primary/10")}>
                 <Icon className="size-5" />

@@ -58,6 +58,16 @@ export function dropPopupEntry(e: Entry, then?: () => void) {
   window.history.back();
 }
 
+/**
+ * The app is about to navigate with router.replace() from inside an overlay: forget the entry
+ * without going back (the replace takes its place in the history).
+ */
+export function forgetPopupEntry(e: Entry) {
+  const i = stack.indexOf(e);
+  if (i >= 0) stack.splice(i, 1);
+  syncOverscroll();
+}
+
 /** How many popups are open. */
 export const openPopups = () => stack.length;
 

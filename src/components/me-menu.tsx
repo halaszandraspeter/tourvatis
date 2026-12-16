@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useMenu } from "@/components/menus";
+import { navigateFromMenu, useMenu } from "@/components/menus";
 import { createPortal } from "react-dom";
 import { Pencil, Repeat } from "lucide-react";
 import { Avatar } from "@/components/avatar";
@@ -58,7 +58,7 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         {items.map(({ href, label, icon: Icon, testId }) => (
           <Link key={href} href={href} tabIndex={open ? 0 : -1} onClick={(e) => {
               e.preventDefault();
-              close(() => router.push(href));
+              navigateFromMenu(href, router);
             }}
             className="flex items-center gap-3"
             data-testid={testId}
