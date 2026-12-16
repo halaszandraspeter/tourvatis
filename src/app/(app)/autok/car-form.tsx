@@ -20,7 +20,7 @@ export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.R
   return (
     <ActionForm action={saveCar} footer={footer}>
       {car && <input type="hidden" name="id" value={car.id} />}
-      <PictureInput pictureId={car?.pictureId} />
+      <PictureInput pictureId={car?.pictureId} kind="car" />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Rendszám" htmlFor="plate">
           <Input id="plate" name="plate" defaultValue={car?.plate} required className="uppercase" placeholder="ABC-123" />

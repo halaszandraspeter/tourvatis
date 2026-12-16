@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 const SIZES = { xs: "size-5 text-[9px]", sm: "size-7 text-[11px]", md: "size-9 text-xs", lg: "size-16 text-lg", xl: "size-24 text-2xl" } as const;
 const ICON = { xs: "size-3", sm: "size-4", md: "size-5", lg: "size-8", xl: "size-12" } as const;
 
-function initials(name: string) {
+export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
   return (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[parts.length - 1][0]).toUpperCase();

@@ -61,7 +61,7 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={bundle?.name} required placeholder={kind === "container" ? "pl. Dob hardver tok" : "pl. Lábgép"} />
       </Field>
-      <PictureInput pictureId={bundle?.pictureId} />
+      <PictureInput pictureId={bundle?.pictureId} kind={kind} />
       <Field
         label="Méret (opcionális)"
         htmlFor="size"

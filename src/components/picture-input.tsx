@@ -1,11 +1,20 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Crop, ImagePlus, Trash2, ZoomIn } from "lucide-react";
+import { createElement, useRef, useState } from "react";
+import { Briefcase, Car, Crop, ImagePlus, Package, Trash2, User, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DialogFrame } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
+
+/** Same look as the placeholders in lists (Avatar / GearPicture). */
+const PLACEHOLDER = {
+  person: "border-border bg-muted text-muted-foreground",
+  car: "border-border bg-muted text-muted-foreground",
+  item: "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  container: "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+} as const;
+const ICON = { person: User, car: Car, item: Package, container: Briefcase } as const;
 
 /** Square icon buttons that grow with the row (size-auto lets the grid decide). */
 const BTN = "aspect-square h-auto w-full rounded-xl [&_svg]:size-6";
@@ -59,9 +68,18 @@ export function PictureInput({
   pictureId,
   label = "Kép (opcionális)",
   round,
+  kind = "item",
+  placeholderText,
+  placeholderClass,
 }: {
   pictureId?: string | null;
   label?: string;
+  /** what the picture is of: picks the placeholder shown without a picture */
+  kind?: "person" | "car" | "item" | "container";
+  /** people without a picture: their initials */
+  placeholderText?: string;
+  /** colours of the placeholder (people: their own colour, as in lists) */
+  placeholderClass?: string;
   /** people: shown as a circle everywhere, so preview and crop frame are round too */
   round?: boolean;
 }) {
@@ -123,19 +141,25 @@ export function PictureInput({
       <span className="text-sm font-medium">{label}</span>
       {/* Picture + three buttons fill the row: the picture takes two shares, each button one. */}
       <div className="grid w-full grid-cols-[2fr_1fr_1fr_1fr] items-center gap-2">
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
+        {/* Shows what the picture will look like; without one, the same placeholder as everywhere else. */}
+        <div
           className={cn(
-            "flex aspect-square w-full items-center justify-center overflow-hidden border-2 border-dashed bg-muted/40 text-muted-foreground hover:bg-muted",
+            "flex aspect-square w-full items-center justify-center overflow-hidden border",
+            !preview && (placeholderClass ?? PLACEHOLDER[kind]),
+            !preview && kind === "person" && "border-2",
             round ? "rounded-full" : "rounded-xl",
           )}
           data-testid="picture-preview"
-          aria-label={preview ? "Kép cseréje" : "Kép hozzáadása"}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- local preview / own route */}
-          {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-10" />}
-        </button>
+          {preview ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local preview / own route
+            <img src={preview} alt="" className="size-full object-cover" />
+          ) : kind === "person" && placeholderText ? (
+            <span className="text-3xl font-semibold">{placeholderText}</span>
+          ) : (
+            createElement(ICON[kind], { className: "size-1/2", "aria-hidden": true })
+          )}
+        </div>
         <>
           <Button type="button" variant="outline" size="icon-lg" className={BTN} onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
             <ImagePlus />

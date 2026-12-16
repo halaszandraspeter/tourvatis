@@ -38,8 +38,8 @@ export default async function PeoplePage() {
                         {roleLabel[p.role]}
                       </Badge>
                     </span>
-                    <span className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                      <MapPin className={cn("mt-0.5 size-3.5 shrink-0", p.lat != null && "text-emerald-600")} aria-hidden />
+                    <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <MapPin className={cn("size-3.5 shrink-0", p.lat != null && "text-emerald-600")} aria-hidden />
                       {addr ? (
                         <span className="flex min-w-0 flex-col" data-testid="person-address">
                           <span className="truncate">{addr.city}</span>

@@ -3,6 +3,14 @@ import { AddressInput } from "@/components/address-input";
 import { PictureInput } from "@/components/picture-input";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { ColorPicker } from "@/components/color-picker";
+import { initials } from "@/components/avatar";
+import { accent } from "@/lib/colors";
+
+/** The same colours as the person's avatar in lists. */
+const personPlaceholder = (p: { id: string; color: string | null }) => {
+  const a = accent(p.id, p.color);
+  return `${a.soft} ${a.text} ${a.ring}`;
+};
 import { Input } from "@/components/ui/input";
 import { hasGoogleKey } from "@/lib/google";
 import { roleLabel, roles, travelModeLabel, travelModes } from "@/lib/labels";
@@ -15,7 +23,7 @@ export function PersonForm({ person, footer}: { footer?: React.ReactNode; person
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={person?.name} required />
       </Field>
-      <PictureInput pictureId={person?.pictureId} round />
+      <PictureInput pictureId={person?.pictureId} round kind="person" placeholderText={person ? initials(person.name) : undefined} placeholderClass={person ? personPlaceholder(person) : undefined} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Szerep" htmlFor="role" hint="Csak tagoknak lehet autója, és ők jelennek meg a „Ki vagy?” listában.">
           <NativeSelect id="role" name="role" defaultValue={person?.role ?? "member"}>

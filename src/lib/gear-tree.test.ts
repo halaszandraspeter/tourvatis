@@ -47,5 +47,6 @@ describe("splitAddress", () => {
     expect(splitAddress("Budapest, Fő utca 1, 1011 Magyarország")).toEqual({ city: "Budapest", street: "Fő utca 1" });
     expect(splitAddress("Fő utca 1, 1011 Budapest, Hungary")).toEqual({ city: "Budapest", street: "Fő utca 1" });
     expect(splitAddress("Miskolc")).toEqual({ city: "Miskolc", street: null });
+    expect(splitAddress("Szentendre, Fő tér, 2000 Magyarország")).toEqual({ city: "Szentendre", street: "Fő tér" });
   });
 });

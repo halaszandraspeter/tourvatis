@@ -121,7 +121,8 @@ export function shortAddress(address: string) {
 /** Two lines for an address: the city, then street and number (no postcode, no country). */
 export function splitAddress(address: string): { city: string; street: string | null } {
   const parts = shortAddress(address).split(", ").filter(Boolean);
-  const street = parts.find((p) => /\d/.test(p)) ?? null;
+  // The part with the house number is the street; without a number, the one after the city.
+  const street = parts.find((p) => /\d/.test(p)) ?? (parts.length > 1 ? parts[1] : null);
   const city = parts.find((p) => p !== street) ?? parts[0] ?? address;
   return { city, street: street === city ? null : street };
 }
