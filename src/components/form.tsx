@@ -45,7 +45,9 @@ export function ActionForm({
           <SubmitButton>{submitLabel}</SubmitButton>
         </div>
       ) : (
-        <SubmitButton>{submitLabel}</SubmitButton>
+        <div className="flex justify-end">
+          <SubmitButton>{submitLabel}</SubmitButton>
+        </div>
       )}
     </form>
   );

@@ -7,10 +7,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <>
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-12 max-w-5xl items-center gap-4 px-4">
-          <Link href="/" className="flex items-center gap-1.5 font-bold tracking-tight">
-            <span className="flex size-6 items-center justify-center rounded-md bg-gradient-to-br from-indigo-600 to-fuchsia-600 text-xs text-white" aria-hidden>
-              T
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4">
+          {/* The brand is the way home (Napom). */}
+          <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight" aria-label="Tourvatis – Napom" data-testid="brand">
+            <span className="text-3xl leading-none" aria-hidden>
+              🍻
             </span>
             Tourvatis
           </Link>

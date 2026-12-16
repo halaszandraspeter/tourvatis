@@ -2,77 +2,132 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Car, Home, Menu, Package } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, Car, History, LayoutList, MapPin, Menu, Package, Settings, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export const NAV = [
-  { href: "/", label: "Napom" },
-  { href: "/esemenyek", label: "Események" },
-  { href: "/cuccok", label: "Cuccok" },
-  { href: "/autok", label: "Autók" },
-  { href: "/emberek", label: "Emberek" },
-  { href: "/sablonok", label: "Sablonok" },
-  { href: "/helyszinek", label: "Helyszínek" },
-  { href: "/naplo", label: "Napló" },
-  { href: "/beallitasok", label: "Beállítások" },
-];
-
-const MOBILE = [
-  { href: "/", label: "Napom", icon: Home },
+/** The main sections; Napom (home) is reached through the brand at the top. */
+const MAIN = [
   { href: "/esemenyek", label: "Események", icon: CalendarDays },
   { href: "/cuccok", label: "Cuccok", icon: Package },
   { href: "/autok", label: "Autók", icon: Car },
-  { href: "/tobb", label: "Több", icon: Menu },
+  { href: "/emberek", label: "Emberek", icon: Users },
 ];
 
-const MORE = ["/emberek", "/sablonok", "/helyszinek", "/naplo", "/beallitasok", "/tobb"];
+/** Behind "Több". */
+export const MORE = [
+  { href: "/helyszinek", label: "Helyszínek", icon: MapPin },
+  { href: "/sablonok", label: "Sablonok", icon: LayoutList },
+  { href: "/naplo", label: "Napló", icon: History },
+  { href: "/beallitasok", label: "Beállítások", icon: Settings },
+];
 
-function isActive(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  if (href === "/tobb") return MORE.some((m) => pathname.startsWith(m));
-  return pathname.startsWith(href);
-}
+const isActive = (pathname: string, href: string) => pathname.startsWith(href);
+const inMore = (pathname: string) => MORE.some((m) => isActive(pathname, m.href)) || pathname.startsWith("/tobb");
 
 export function DesktopNav() {
   const pathname = usePathname();
   return (
     <nav className="hidden gap-1 md:flex">
-      {NAV.map((n) => (
+      {[...MAIN, ...MORE].map(({ href, label, icon: Icon }) => (
         <Link
-          key={n.href}
-          href={n.href}
+          key={href}
+          href={href}
+          title={label}
+          aria-label={label}
           className={cn(
-            "rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
-            isActive(pathname, n.href) && "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary",
+            "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
+            isActive(pathname, href) && "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary",
           )}
         >
-          {n.label}
+          <Icon className="size-4" aria-hidden />
+          {/* Icons only on mid-size screens, so the bar fits. */}
+          <span className="hidden lg:inline">{label}</span>
         </Link>
       ))}
     </nav>
   );
 }
 
+const TAB = "flex flex-col items-center gap-0.5 py-1.5 text-[11px] text-muted-foreground";
+
 export function MobileNav() {
   const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  // Close the "Több" icons when the page changes.
+  const [shownFor, setShownFor] = useState(pathname);
+  if (shownFor !== pathname) {
+    setShownFor(pathname);
+    setOpen(false);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  const moreActive = inMore(pathname);
+
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-      {MOBILE.map(({ href, label, icon: Icon }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={isActive(pathname, href) ? "page" : undefined}
-          className={cn(
-            "flex flex-col items-center gap-0.5 py-1.5 text-[11px] text-muted-foreground",
-            isActive(pathname, href) && "font-medium text-primary",
-          )}
+    <>
+      {open && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
+      {/* "Több": a column of icons rising above its tab. */}
+      <div
+        id="more-menu"
+        data-testid="more-menu"
+        className={cn(
+          "fixed right-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2.5 transition-all duration-200 md:hidden",
+          open ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
+        )}
+        aria-hidden={!open}
+      >
+        {MORE.map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            tabIndex={open ? 0 : -1}
+            className="flex items-center gap-3"
+            onClick={() => setOpen(false)}
+            data-testid={`more-${href.slice(1)}`}
+          >
+            <span className="rounded-lg bg-card px-2.5 py-1 text-sm font-medium shadow-md">{label}</span>
+            <span
+              className={cn(
+                "flex size-12 items-center justify-center rounded-full border bg-card shadow-lg",
+                isActive(pathname, href) && "border-primary bg-primary text-primary-foreground",
+              )}
+            >
+              <Icon className="size-5" aria-hidden />
+            </span>
+          </Link>
+        ))}
+      </div>
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {MAIN.map(({ href, label, icon: Icon }) => {
+          const on = isActive(pathname, href);
+          return (
+            <Link key={href} href={href} aria-current={on ? "page" : undefined} className={cn(TAB, on && "font-medium text-primary")}>
+              <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", on && "bg-primary/10")}>
+                <Icon className="size-5" />
+              </span>
+              {label}
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-controls="more-menu"
+          className={cn(TAB, (open || moreActive) && "font-medium text-primary")}
+          data-testid="more-tab"
         >
-          <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", isActive(pathname, href) && "bg-primary/10")}>
-            <Icon className="size-5" />
+          <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", (open || moreActive) && "bg-primary/10")}>
+            {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </span>
-          {label}
-        </Link>
-      ))}
-    </nav>
+          Több
+        </button>
+      </nav>
+    </>
   );
 }
