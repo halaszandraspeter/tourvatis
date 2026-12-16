@@ -42,7 +42,7 @@ const Op = z.discriminatedUnion("op", [
   /** the move was opened: from now on it is edited on its own */
   z.object({ op: z.literal("own"), stepId: z.uuid() }),
   /** How someone travels on their own on this event (walk, bike, transit…). */
-  z.object({ op: z.literal("setMode"), stepId: z.uuid(), personId: z.uuid(), mode: z.enum(travelModes) }),
+  z.object({ op: z.literal("setMode"), stepId: z.uuid(), personId: z.uuid(), mode: z.preprocess((v) => (v === "" ? null : v), z.enum(travelModes).nullable()) }),
 ]);
 export type BoardOp = z.input<typeof Op>;
 
@@ -127,7 +127,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId)),
         db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, op.personId)),
       ]);
-      await logChange("event", eventId, `${ev?.title ?? ""} · ${p?.name ?? "?"}: ${travelModeLabel[op.mode]}`);
+      await logChange("event", eventId, `${ev?.title ?? ""} · ${p?.name ?? "?"}: ${op.mode ? travelModeLabel[op.mode] : "még nincs eldöntve"}`);
       revalidatePath(`/esemenyek/${eventId}`);
       revalidatePath("/");
       return {};

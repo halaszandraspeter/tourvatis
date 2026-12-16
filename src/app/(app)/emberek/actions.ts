@@ -19,7 +19,8 @@ const PersonForm = z.object({
   name: reqText("Név kötelező"),
   role: z.enum(roles),
   phone: optText,
-  travelMode: z.enum(travelModes),
+  // No longer asked on the form: how someone travels is chosen per event.
+  travelMode: z.enum(travelModes).optional(),
   active: checkbox,
   color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   ...addressShape,

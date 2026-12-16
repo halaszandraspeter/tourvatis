@@ -134,8 +134,19 @@ function StepSettings({ step }: { step: ComputedStep }) {
  * Run-sheet rows share three columns: time | node on the spine | content. The spine itself is
  * drawn once by TimelineView behind the node column (see SPINE_LEFT there).
  */
-export const TIME_COL = "w-14 shrink-0 text-right";
+/** Times sit left of the line on bigger screens; on phones they go under the circle instead. */
+export const TIME_COL = "w-14 shrink-0 text-right max-sm:hidden";
 export const NODE_COL = "relative flex w-10 shrink-0 justify-center";
+
+/** Phones only: the start time under a timeline circle (the circle stays on the line). */
+function TimeUnder({ step, className }: { step: ComputedStep; className?: string }) {
+  if (!step.start || step.skipReason !== null) return null;
+  return (
+    <span className={cn("relative mt-1 rounded bg-background px-0.5 font-mono text-[11px] leading-tight font-semibold tabular-nums sm:hidden", className)} data-testid="time-under">
+      {formatTime(step.start)}
+    </span>
+  );
+}
 
 /**
  * An activity at one place, or getting there / going home: a node on the spine and a card with
@@ -173,7 +184,7 @@ export function StepCard({
           {step.start ? formatTime(step.start) : "–"}
         </span>
       </span>
-      <span className={cn(NODE_COL, "pt-2")} aria-hidden>
+      <span className={cn(NODE_COL, "flex-col items-center justify-start pt-2")} aria-hidden>
         <span className="rounded-full bg-background">
           <span
             className={cn(
@@ -185,6 +196,7 @@ export function StepCard({
             {createElement(iconOf(step), { className: "size-5" })}
           </span>
         </span>
+        <TimeUnder step={step} className={isShow ? a.text : undefined} />
       </span>
       <details
         className={cn(
@@ -253,7 +265,7 @@ export function DriveConnector({
           </>
         )}
       </span>
-      <span className={cn(NODE_COL, "items-center")} aria-hidden>
+      <span className={cn(NODE_COL, "flex-col items-center justify-center")} aria-hidden>
         <span
           className={cn(
             "absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full",
@@ -269,6 +281,7 @@ export function DriveConnector({
         >
           {createElement(iconOf(step), { className: "size-4" })}
         </span>
+        <TimeUnder step={step} className="text-sky-700 dark:text-sky-300" />
       </span>
       <details className="group min-w-0 flex-1 self-center">
         <summary

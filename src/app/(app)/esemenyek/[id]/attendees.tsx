@@ -21,14 +21,14 @@ export function AttendeeList({
   eventId,
   attendees,
   others,
-  arrivalBufferMin,
   meId,
   startLabel = "próbaterem",
 }: {
   eventId: string;
   attendees: Attendee[];
   others: Pick<Person, "id" | "name" | "role">[];
-  arrivalBufferMin: number;
+  /** no longer shown */
+  arrivalBufferMin?: number;
   meId: string;
   startLabel?: string;
 }) {
@@ -36,9 +36,6 @@ export function AttendeeList({
   return (
     <section className="mt-6">
       <SectionTitle icon={Users} color="indigo" className="mb-1">Ki mikor indul, ki mikor ér haza</SectionTitle>
-      <p className="mb-2 text-xs text-muted-foreground">
-        Az autók beosztása a Gyülekezés és a Hazaindulás lépésnél van. Saját úton: indulás = gyülekező − menetidő − {arrivalBufferMin} perc ráhagyás.
-      </p>
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];

@@ -28,6 +28,12 @@ export type BoardSeat = {
   rodeBand?: boolean;
 };
 export type BoardPerson = { personId: string; name: string; pictureId?: string | null };
+export type PoolPerson = BoardPerson & {
+  note?: string | null;
+  mode?: TravelMode | null;
+  time?: Date | null;
+  ownCars?: { carId: string; plate: string; color: AccentKey }[];
+};
 export type BoardBundle = {
   bundleId: string;
   name: string;
@@ -75,7 +81,7 @@ export type Board = {
   sourceLabel: string | null;
   cars: BoardCar[];
   /** gather / disperse: people travelling on their own; band: people not in a car yet */
-  poolPeople: (BoardPerson & { note?: string | null; mode?: TravelMode; time?: Date | null })[];
+  poolPeople: PoolPerson[];
   /** Needed gear not in a car yet (all gear when the event has no gear list). */
   poolBundles: (BoardBundle & { where?: string })[];
   /** Gear not on the event's list, offered in the "+ cucc" menus only. */
@@ -337,7 +343,12 @@ export async function loadEvent(id: string) {
           ...personOf(a.person.id),
           note: step.moveType === "band" ? null : (note ?? (t ? null : "még nincs számolva")),
           // How they travel on their own (this event's choice, else their usual one).
-          mode: (a.ep.travelMode ?? a.person.travelMode) as TravelMode,
+          // Chosen for this event (Gyülekezés / Hazaindulás pool): null = not set up yet.
+          mode: (a.ep.travelMode ?? null) as TravelMode | null,
+          // Their own registered cars not used in this trip yet (offered as "with my car").
+          ownCars: allCars
+            .filter((c) => c.car.ownerId === a.person.id && !usedCarIds.has(c.car.id))
+            .map((c) => ({ carId: c.car.id, plate: c.car.plate, color: colors.get(c.car.id) ?? ("slate" as const) })),
           time: t,
         };
       }),

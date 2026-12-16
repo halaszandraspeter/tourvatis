@@ -18,7 +18,7 @@ import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/avatar";
 import { SizeBadge } from "@/components/size-badge";
-import type { Board, BoardBundle, BoardCar, BoardPerson } from "@/lib/events";
+import type { Board, BoardBundle, BoardCar, BoardPerson, PoolPerson } from "@/lib/events";
 import { cargoInfo, type CargoInfo } from "@/lib/cargo";
 import { ACCENTS } from "@/lib/colors";
 import { stopLabel, travelModeLabel, travelModes, type TravelMode } from "@/lib/labels";
@@ -33,17 +33,6 @@ type Person = BoardPerson;
 type Candidate = Person & { crew: boolean };
 const CandidatesContext = createContext<Candidate[]>([]);
 
-function CandidateOptions() {
-  const candidates = useContext(CandidatesContext);
-  if (!candidates.length) return null;
-  return (
-    <optgroup label="Még nem jön – hozzáadás">
-      {candidates.map((p) => (
-        <option key={p.personId} value={p.personId}>{p.name}{p.crew ? " (stáb/vendég)" : ""}</option>
-      ))}
-    </optgroup>
-  );
-}
 type Move =
   | { kind: "person"; personId: string; name?: string; to: { eventCarId: string; role: "driver" | "passenger" } | null }
   | { kind: "bundle"; bundleId: string; to: string | null }
@@ -230,25 +219,48 @@ function OpForm({ fields, children, className }: { fields: Record<string, string
   );
 }
 
-/** A person going on their own: tap to choose how (the Google Maps travel modes). */
-function ModePicker({ stepId, person }: { stepId: string; person: BoardPerson & { note?: string | null; mode?: TravelMode; time?: Date | null } }) {
+/** Ways to get there on your own (no "car without a plate": that's a registered car or nothing). */
+const OWN_WAYS: TravelMode[] = ["WALK", "BICYCLE", "TRANSIT", "TWO_WHEELER"];
+
+/**
+ * A person in the Gyülekezés / Hazaindulás pool: tap to set how they come — with their own
+ * registered car (adds that car with them driving), or on foot / bike / public transport / motor.
+ */
+function PersonSetup({ stepId, person }: { stepId: string; person: PoolPerson }) {
   const run = useContext(RunContext);
   const dialog = useDialog();
   const { open, close } = dialog;
-  const mode = person.mode ?? "DRIVE";
+  const mode = person.mode ?? null;
+  const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
   return (
     <>
-      <button type="button" onClick={open} className="flex items-center gap-1.5 text-left" aria-label={`${person.name}: hogyan jön (${travelModeLabel[mode]})`} data-testid="mode-person">
+      <button type="button" onClick={open} className="flex items-center gap-1.5 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
         <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="xs" /> {person.name}
-        {person.time ? (
-          <span className="text-xs text-muted-foreground tabular-nums">· {formatTime(person.time)}</span>
-        ) : (
-          person.note && <span className="text-xs text-amber-800 dark:text-amber-400">· {person.note}</span>
-        )}
+        {mode && person.time && <span className="text-xs text-muted-foreground tabular-nums">· {formatTime(person.time)}</span>}
+        {mode && !person.time && person.note && <span className="text-xs text-amber-800 dark:text-amber-400">· {person.note}</span>}
       </button>
-      <DialogFrame dialog={dialog} title={`${person.name}: hogyan jön?`} testId="mode-sheet">
+      <DialogFrame dialog={dialog} title={`${person.name}: hogyan jön?`} testId="setup-sheet">
         <ul className="p-2">
-          {travelModes.map((m) => {
+          {(person.ownCars ?? []).map((c) => (
+            <li key={c.carId}>
+              <button
+                type="button"
+                data-choice={`car:${c.plate}`}
+                className={row}
+                onClick={() => {
+                  run?.({ op: "addCar", stepId, pick: `car:${c.carId}` });
+                  close();
+                }}
+              >
+                <CarIcon className="size-5 shrink-0" aria-hidden />
+                <span className="flex flex-col">
+                  Saját autójával
+                  <span className={cn("w-fit rounded px-1.5 font-mono text-xs", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {OWN_WAYS.map((m) => {
             const Icon = modeIcon[m];
             const on = m === mode;
             return (
@@ -256,17 +268,32 @@ function ModePicker({ stepId, person }: { stepId: string; person: BoardPerson & 
                 <button
                   type="button"
                   data-choice={m}
+                  className={cn(row, on && "bg-primary/10 font-medium text-primary")}
                   onClick={() => {
                     if (!on) run?.({ op: "setMode", stepId, personId: person.personId, mode: m });
                     close();
                   }}
-                  className={cn("flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted", on && "bg-primary/10 font-medium text-primary")}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden /> {travelModeLabel[m]}
                 </button>
               </li>
             );
           })}
+          {mode && (
+            <li>
+              <button
+                type="button"
+                data-choice="none"
+                className={cn(row, "text-muted-foreground")}
+                onClick={() => {
+                  run?.({ op: "setMode", stepId, personId: person.personId, mode: "" });
+                  close();
+                }}
+              >
+                <X className="size-5 shrink-0" aria-hidden /> Még nincs eldöntve
+              </button>
+            </li>
+          )}
         </ul>
       </DialogFrame>
     </>
@@ -274,14 +301,14 @@ function ModePicker({ stepId, person }: { stepId: string; person: BoardPerson & 
 }
 
 /** "+ autó hozzáadása": the cars not used in this move, in a popup; tapping one adds it. */
-function AddCar({ board }: { board: Board }) {
+function AddCar({ board, showButton = true }: { board: Board; showButton?: boolean }) {
   const run = useContext(RunContext);
   const dialog = useDialog();
   const { open, close } = dialog;
   return (
     // A real form (op=addCar + the move's step) under the popup, like the other board actions.
     <OpForm fields={{ op: "addCar", stepId: board.stepId, pick: "" }} className="contents">
-      {board.availableCars.length > 0 && (
+      {showButton && board.availableCars.length > 0 && (
       <button
         type="button"
         onClick={open}
@@ -401,7 +428,7 @@ function routeLine(board: Board, car: BoardCar) {
   return `Indul ${t(s.start)}`;
 }
 
-function CarCard({ car, board, attending }: { car: BoardCar; board: Board; attending: Person[] }) {
+function CarCard({ car, board }: { car: BoardCar; board: Board }) {
   const stepId = board.stepId;
   const run = useContext(RunContext);
   const candidates = useContext(CandidatesContext);
@@ -455,19 +482,17 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
       )}
 
       <Drop id={`driver:${car.eventCarId}`} className={cn("rounded-lg p-2", a.soft)}>
-        <OpForm fields={{ op: "setDriver", eventCarId: car.eventCarId }} className="flex items-center gap-2">
-          {car.driver ? (
-            <Avatar name={car.driver.name} seed={car.driver.personId} pictureId={car.driver.pictureId} size="xs" />
-          ) : null}
+        {/* The driver is set by dragging someone here. */}
+        <div className="flex items-center gap-2" data-testid="driver">
           <span className={cn("text-xs font-medium", a.text)}>Sofőr</span>
-          <AutoSelect name="personId" defaultValue={car.driver?.personId ?? ""} key={car.driver?.personId ?? "none"} aria-label="Sofőr" className="bg-background">
-            <option value="">– nincs –</option>
-            {attending.map((p) => (
-              <option key={p.personId} value={p.personId}>{p.name}</option>
-            ))}
-            <CandidateOptions />
-          </AutoSelect>
-        </OpForm>
+          {car.driver ? (
+            <Chip id={`person:${car.driver.personId}`} className="bg-background">
+              <Avatar name={car.driver.name} seed={car.driver.personId} pictureId={car.driver.pictureId} size="xs" /> {car.driver.name}
+            </Chip>
+          ) : (
+            <span className="text-xs text-muted-foreground">húzz ide valakit</span>
+          )}
+        </div>
         <p className="mt-1 text-xs text-muted-foreground" data-testid="car-route">{routeLine(board, car)}</p>
       </Drop>
 
@@ -656,7 +681,7 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
   );
 }
 
-const POOL_TITLE = { gather: "Saját úton jön", band: "Nincs beosztva", disperse: "Saját úton megy haza" } as const;
+const POOL_TITLE = { gather: "Még nincs beosztva", band: "Nincs beosztva", disperse: "Még nincs beosztva" } as const;
 
 /**
  * Who goes in which car (and with which gear) in one move. Shown inside the move on the timeline.
@@ -664,11 +689,11 @@ const POOL_TITLE = { gather: "Saját úton jön", band: "Nincs beosztva", disper
  */
 export function MoveBoard({
   board: serverBoard,
-  attending,
   candidates = [],
 }: {
   board: Board;
-  attending: Person[];
+  /** kept for callers; drivers are set by dragging now */
+  attending?: Person[];
   candidates?: Candidate[];
 }) {
   const [board, addMove] = useOptimistic(serverBoard, applyMove);
@@ -744,18 +769,30 @@ export function MoveBoard({
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="grid gap-3">
         {board.cars.map((c) => (
-          <CarCard key={c.eventCarId} car={c} board={board} attending={attending} />
+          <CarCard key={c.eventCarId} car={c} board={board} />
         ))}
-        <AddCar board={board} />
+        {/* Gyülekezés / Hazaindulás: a car comes with its owner, chosen on the person. */}
+        <AddCar board={board} showButton={board.moveType === "band"} />
       </div>
 
       <Drop id="pool:" className="rounded-xl border border-dashed p-3">
         <div className="mb-2 text-xs font-medium text-muted-foreground">{POOL_TITLE[board.moveType]}</div>
-        {/* Getting there / home on their own: one card per way of travelling, like the cars. */}
+        {/* Gyülekezés / Hazaindulás: people not set up yet, then one card per way of travelling. */}
         {board.moveType !== "band" && board.poolPeople.length > 0 && (
-          <div className="mb-2 grid gap-2" data-testid="own-way">
+          <div className="mb-2 flex flex-col gap-2" data-testid="own-way">
+            {board.poolPeople.some((p) => !p.mode) && (
+              <div className="flex flex-wrap gap-1.5" data-testid="not-set">
+                {board.poolPeople
+                  .filter((p) => !p.mode)
+                  .map((p) => (
+                    <Chip key={p.personId} id={`person:${p.personId}`}>
+                      <PersonSetup stepId={board.stepId} person={p} />
+                    </Chip>
+                  ))}
+              </div>
+            )}
             {travelModes
-              .filter((m) => board.poolPeople.some((p) => (p.mode ?? "DRIVE") === m))
+              .filter((m) => board.poolPeople.some((p) => p.mode === m))
               .map((m) => {
                 const Icon = modeIcon[m];
                 return (
@@ -768,10 +805,10 @@ export function MoveBoard({
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {board.poolPeople
-                        .filter((p) => (p.mode ?? "DRIVE") === m)
+                        .filter((p) => p.mode === m)
                         .map((p) => (
                           <Chip key={p.personId} id={`person:${p.personId}`}>
-                            <ModePicker stepId={board.stepId} person={p} />
+                            <PersonSetup stepId={board.stepId} person={p} />
                           </Chip>
                         ))}
                     </div>

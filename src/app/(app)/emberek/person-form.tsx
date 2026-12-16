@@ -13,7 +13,7 @@ const personPlaceholder = (p: { id: string; color: string | null }) => {
 };
 import { Input } from "@/components/ui/input";
 import { hasGoogleKey } from "@/lib/google";
-import { roleLabel, roles, travelModeLabel, travelModes } from "@/lib/labels";
+import { roleLabel, roles } from "@/lib/labels";
 import { savePerson } from "./actions";
 
 export function PersonForm({ person, footer}: { footer?: React.ReactNode; person?: Person }) {
@@ -43,13 +43,6 @@ export function PersonForm({ person, footer}: { footer?: React.ReactNode; person
           defaultLng={person?.lng}
           googleEnabled={hasGoogleKey()}
         />
-      </Field>
-      <Field label="Szokásos közlekedés a próbaterembe" htmlFor="travelMode" hint="Eseményenként felülírható.">
-        <NativeSelect id="travelMode" name="travelMode" defaultValue={person?.travelMode ?? "DRIVE"}>
-          {travelModes.map((m) => (
-            <option key={m} value={m}>{travelModeLabel[m]}</option>
-          ))}
-        </NativeSelect>
       </Field>
       <Field label="Szín" htmlFor="color" hint="Erről ismered fel őt és az autóit a beosztásban.">
         <ColorPicker name="color" value={person?.color} />

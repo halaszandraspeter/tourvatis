@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 import { DriveConnector, NODE_COL, StepCard, TIME_COL } from "./step-row";
 
 /** x of the spine: time column (3.5rem) + gap (0.75rem) + half the node column (1.25rem). */
-const SPINE_LEFT = "left-[5.5rem]";
+/** The line runs through the circles: after the time column on bigger screens, at the left edge on phones. */
+const SPINE_LEFT = "left-[1.25rem] sm:left-[5.5rem]";
 
 /** A place on the way, like a station in a transit app: a ring on the spine and the place name. */
 function Station({ name }: { name: string }) {
