@@ -4,7 +4,7 @@ import { Avatar } from "@/components/avatar";
 import type { PickGroup } from "@/components/pick-dialog";
 import { gearKindLabel } from "@/lib/labels";
 import { Modal } from "@/components/modal";
-import { SizeBadge } from "@/components/size-badge";
+import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { Car, Home, MoveRight, Pencil, Warehouse } from "lucide-react";
 import { db, schema } from "@/db";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
@@ -52,7 +52,11 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
   };
   const containersOf = (bid: string) => (contents.byItem.get(bid) ?? []).filter((c) => byId.has(c));
   const isContainer = bundle.kind === "container";
-  const inside = isContainer ? (contents.byContainer.get(id) ?? []).filter((i) => byId.has(i)) : [];
+  const inside = isContainer
+    ? (contents.byContainer.get(id) ?? [])
+        .filter((i) => byId.has(i))
+        .sort((x, y) => bySizeThenName(byId.get(x)!, byId.get(y)!))
+    : [];
   const insideSet = new Set(inside);
   const containerNames = (bid: string, except?: string) =>
     containersOf(bid).filter((c) => c !== except).map((c) => byId.get(c)!.name).join(", ");
@@ -78,19 +82,14 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
   return (
     <div className="max-w-xl">
       <PageHeader title={bundle.name} back="/cuccok">
-        <Modal label="Szerkesztés" icon={<Pencil />} title={`${gearKindLabel[bundle.kind]} szerkesztése`} testId="edit">
+        <Modal label="Szerkesztés" iconOnly icon={<Pencil />} title={`${gearKindLabel[bundle.kind]} szerkesztése`} testId="edit">
           <BundleForm bundle={bundle} contentCount={inside.length} />
         </Modal>
       </PageHeader>
-      <div className="-mt-2 mb-4 flex items-center gap-3">
-        <Avatar kind={isContainer ? "container" : "bundle"} name={bundle.name} pictureId={bundle.pictureId} size="xl" className="rounded-xl" />
-        <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
-          <span className="flex items-center gap-2">
-            {gearKindLabel[bundle.kind]} <SizeBadge size={bundle.size} />
-          </span>
-          {!isContainer && myContainers.length > 0 && <span>csomagban: {containerNames(id)}</span>}
-          {bundle.notes && <span className="text-foreground/80">{bundle.notes}</span>}
-        </div>
+      <div className="-mt-2 mb-4 flex flex-col gap-2">
+        <GearPicture big pictureId={bundle.pictureId} name={bundle.name} kind={bundle.kind} size={bundle.size} />
+        {!isContainer && myContainers.length > 0 && <p className="text-sm text-muted-foreground">csomagban: {containerNames(id)}</p>}
+        {bundle.notes && <p className="text-sm text-foreground/80">{bundle.notes}</p>}
       </div>
 
       <section id="tartalom" className="mb-4 rounded-xl border p-4">

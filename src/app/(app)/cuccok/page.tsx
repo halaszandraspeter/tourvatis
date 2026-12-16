@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { Briefcase, Package } from "lucide-react";
+import { Plus } from "lucide-react";
+import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { Avatar } from "@/components/avatar";
 import { SizeBadge } from "@/components/size-badge";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
+import { EmptyState, PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { currentLocations, gearContents, locationNamer } from "@/lib/gear-server";
 import type { Loc } from "@/lib/gear";
-import { cn } from "@/lib/utils";
 import { FilterBar } from "./filter-bar";
 
 /** ?hol= practice_room | car | person:<id> */
@@ -21,7 +21,8 @@ const matches = (loc: Loc | undefined, hol: string | undefined) =>
 type Tipus = "container" | "item" | undefined;
 
 export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">) {
-  const { hol: rawHol, tipus: rawTipus, q: rawQ } = await searchParams;
+  const { hol: rawHol, tipus: rawTipus, q: rawQ, rend } = await searchParams;
+  const byName = rend === "nev";
   const q = typeof rawQ === "string" ? rawQ.trim().toLocaleLowerCase("hu") : "";
   const hol = typeof rawHol === "string" ? rawHol : undefined;
   const tipus: Tipus = rawTipus === "container" || rawTipus === "item" ? rawTipus : undefined;
@@ -51,7 +52,10 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
   const ofType = rows.filter(
     (r) => (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)) && found(r.bundle.id),
   );
-  const shown = ofType.filter((r) => matches(current.get(r.bundle.id), hol));
+  // Bigger things first (they matter most when packing), then by name — or simply by name.
+  const order = (a: { name: string; size: (typeof rows)[number]["bundle"]["size"] }, b: typeof a) =>
+    byName ? a.name.localeCompare(b.name, "hu") : bySizeThenName(a, b);
+  const shown = ofType.filter((r) => matches(current.get(r.bundle.id), hol)).sort((a, b) => order(a.bundle, b.bundle));
   const nType = (t: Tipus) =>
     rows.filter(
       (r) => (t ? r.bundle.kind === t : r.bundle.kind === "container" || isLoose(r.bundle.id)) && matches(current.get(r.bundle.id), hol) && hit(r.bundle.id),
@@ -73,13 +77,13 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
     <>
       <PageHeader title="Cuccok">
         <Link href="/cuccok/uj" className={buttonVariants({ size: "lg", variant: "outline" })}>
-          <Package /> Tárgy
+          <Plus /> Tárgy
         </Link>
         <Link href="/cuccok/uj?tipus=container" className={buttonVariants({ size: "lg" })}>
-          <Briefcase /> Csomag
+          <Plus /> Csomag
         </Link>
       </PageHeader>
-      {rows.length > 0 && <FilterBar types={types} places={places} total={shown.length} />}
+      {rows.length > 0 && <FilterBar types={types} places={places} total={shown.length} sort={byName ? "nev" : ""} />}
       {rows.length === 0 ? (
         <EmptyState>
           Még nincs cucc. Vegyél fel tárgyakat (gitár, lábgép), és csomagokat (tok, láda), amikbe a tárgyak kerülnek.
@@ -87,29 +91,47 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
       ) : shown.length === 0 ? (
         <EmptyState>Itt most nincs ilyen cucc.</EmptyState>
       ) : (
-        <div className="flex flex-col gap-2" data-testid="gear-list">
+        <div className="flex flex-col gap-3" data-testid="gear-list">
           {shown.map(({ bundle, homePerson }) => {
             const container = bundle.kind === "container";
-            const inside = container ? (contents.byContainer.get(bundle.id) ?? []).flatMap((i) => byId.get(i) ?? []) : [];
+            const inside = container
+              ? (contents.byContainer.get(bundle.id) ?? []).flatMap((i) => byId.get(i) ?? []).sort(order)
+              : [];
             const inNames = container ? [] : containerNames(bundle.id);
             return (
-              <div key={bundle.id} data-kind={bundle.kind} data-name={bundle.name}>
-                <ListRow
-                  href={`/cuccok/${bundle.id}`}
-                  leading={<Avatar kind={container ? "container" : "bundle"} name={bundle.name} pictureId={bundle.pictureId} size="md" />}
-                  title={bundle.name}
-                  right={<SizeBadge size={bundle.size} />}
-                  meta={[
-                    container ? `csomag · ${inside.length} tárgy` : inNames.length ? `${inNames.join(", ")} csomagban` : null,
-                    `most: ${nameLoc(current.get(bundle.id) ?? null)}`,
-                    !inNames.length && (bundle.home === "practice_room" ? "helye: próbaterem" : `helye: ${homePerson ?? "?"} otthona`),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  className={cn(container && inside.length > 0 && "rounded-b-none")}
-                />
+              <div
+                key={bundle.id}
+                data-kind={bundle.kind}
+                data-name={bundle.name}
+                className="overflow-hidden rounded-xl border bg-card shadow-sm ring-1 ring-black/5 dark:border-white/10"
+              >
+                <Link href={`/cuccok/${bundle.id}`} className="flex items-stretch gap-3 p-2.5 hover:bg-muted/40">
+                  <GearPicture pictureId={bundle.pictureId} name={bundle.name} kind={bundle.kind} size={bundle.size} />
+                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+                    <div className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 truncate text-base font-semibold">{bundle.name}</span>
+                      {container && (
+                        <span
+                          className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300"
+                          title={`${inside.length} tárgy van benne`}
+                          aria-label={`${inside.length} tárgy van benne`}
+                          data-testid="count"
+                        >
+                          {inside.length}
+                        </span>
+                      )}
+                    </div>
+                    <span className="truncate text-sm text-muted-foreground">
+                      most: <span className="text-foreground/90">{nameLoc(current.get(bundle.id) ?? null)}</span>
+                    </span>
+                    <span className="truncate text-sm text-muted-foreground">
+                      helye:{" "}
+                      {inNames.length ? `${inNames.join(", ")} csomagban` : bundle.home === "practice_room" ? "próbaterem" : `${homePerson ?? "?"} otthona`}
+                    </span>
+                  </div>
+                </Link>
                 {container && inside.length > 0 && tipus !== "container" && (
-                  <ul className="flex flex-wrap gap-1.5 rounded-b-xl border border-t-0 bg-muted/30 px-4 py-2.5" data-testid="inside">
+                  <ul className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2.5" data-testid="inside">
                     {inside.map((it) => (
                       <li key={it.id}>
                         <Link
@@ -117,6 +139,7 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
                           className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-sm hover:bg-muted"
                         >
                           <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="xs" /> {it.name}
+                          <SizeBadge size={it.size} />
                           {containerNames(it.id).length > 1 && (
                             <span className="text-xs text-amber-800 dark:text-amber-400" title={`Ezekben is: ${containerNames(it.id).join(", ")}`}>
                               · több csomagban

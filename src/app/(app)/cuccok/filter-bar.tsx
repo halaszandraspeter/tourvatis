@@ -2,8 +2,11 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { MapPin, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, MapPin, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const SELECT =
+  "h-10 w-full appearance-none truncate rounded-xl border bg-transparent pr-7 pl-9 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
 export type FilterOption = { value: string; label: string; n: number };
 
@@ -12,7 +15,7 @@ export type FilterOption = { value: string; label: string; n: number };
  * a native select for the place (the phone's own picker, however many members), and a name
  * search. Changes apply at once via the URL, so the server renders the filtered list.
  */
-export function FilterBar({ types, places, total }: { types: FilterOption[]; places: FilterOption[]; total: number }) {
+export function FilterBar({ types, places, total, sort }: { types: FilterOption[]; places: FilterOption[]; total: number; sort: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const [pending, start] = useTransition();
@@ -42,6 +45,7 @@ export function FilterBar({ types, places, total }: { types: FilterOption[]; pla
   }, [q]);
 
   const active = Boolean(tipus || hol || q.trim());
+  // (the sort order is a preference, not a filter, so it doesn't count as "active")
   return (
     <div className={cn("mb-3 flex flex-col gap-2", pending && "opacity-70")} data-testid="filters">
       <div role="radiogroup" aria-label="Típus" className="grid grid-cols-3 rounded-xl border bg-muted/40 p-1">
@@ -66,17 +70,14 @@ export function FilterBar({ types, places, total }: { types: FilterOption[]; pla
         })}
       </div>
       <div className="flex gap-2">
-        <label className="relative flex min-w-0 flex-1 items-center">
+        <label className="relative flex min-w-0 flex-[3] items-center">
           <MapPin className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Hol van most</span>
           <select
             value={hol}
             onChange={(e) => go({ hol: e.target.value })}
             data-testid="place-filter"
-            className={cn(
-              "h-10 w-full appearance-none rounded-xl border bg-transparent pr-8 pl-9 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30",
-              hol && "border-amber-600 text-amber-700 dark:text-amber-300",
-            )}
+            className={cn(SELECT, hol && "border-amber-600 text-amber-700 dark:text-amber-300")}
           >
             {places.map((p) => (
               <option key={p.value} value={p.value}>
@@ -86,19 +87,28 @@ export function FilterBar({ types, places, total }: { types: FilterOption[]; pla
           </select>
           <span className="pointer-events-none absolute right-3 text-xs text-muted-foreground" aria-hidden>▾</span>
         </label>
-        <label className="relative flex min-w-0 flex-1 items-center">
-          <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
-          <span className="sr-only">Keresés név szerint</span>
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Keresés…"
-            data-testid="search"
-            className="h-10 w-full rounded-xl border bg-transparent pr-3 pl-9 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-          />
+        <label className="relative flex min-w-0 flex-[2] items-center">
+          <ArrowDownWideNarrow className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
+          <span className="sr-only">Sorrend</span>
+          <select value={sort} onChange={(e) => go({ rend: e.target.value })} data-testid="sort" className={SELECT}>
+            <option value="">Méret</option>
+            <option value="nev">Név</option>
+          </select>
+          <span className="pointer-events-none absolute right-3 text-xs text-muted-foreground" aria-hidden>▾</span>
         </label>
       </div>
+      <label className="relative flex items-center">
+        <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
+        <span className="sr-only">Keresés név szerint</span>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Keresés név szerint…"
+          data-testid="search"
+          className="h-10 w-full rounded-xl border bg-transparent pr-3 pl-9 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+        />
+      </label>
       {active && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span data-testid="result-count">{total} találat</span>

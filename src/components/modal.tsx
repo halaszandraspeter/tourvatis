@@ -59,9 +59,12 @@ export function Modal({
   variant = "outline",
   testId,
   className,
+  iconOnly,
 }: {
   label: string;
   icon?: ReactNode;
+  /** show only the icon (label becomes the accessible name) */
+  iconOnly?: boolean;
   title: string;
   children: ReactNode;
   variant?: "default" | "outline" | "ghost";
@@ -79,9 +82,18 @@ export function Modal({
   }, [element, close]);
   return (
     <>
-      <Button type="button" variant={variant} className={className} onClick={dialog.open} data-testid={testId}>
+      <Button
+        type="button"
+        variant={variant}
+        size={iconOnly ? "icon-lg" : "default"}
+        className={className}
+        onClick={dialog.open}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        data-testid={testId}
+      >
         {icon}
-        {label}
+        {!iconOnly && label}
       </Button>
       <DialogFrame dialog={dialog} title={title} testId={testId ? `${testId}-dialog` : undefined}>
         <div data-scroll className="max-h-[75vh] overflow-y-auto p-4">
