@@ -96,11 +96,12 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
         {isContainer ? (
           <ContainerContents
             containerId={id}
+            containerName={bundle.name}
             contents={inside.map((i) => ref(i, containerNames(i, id) ? `ebben is: ${containerNames(i, id)}` : null))}
             candidates={itemCandidates}
           />
         ) : (
-          <ItemContainers itemId={id} containers={myContainers.map((c) => ref(c))} candidates={containerCandidates} />
+          <ItemContainers itemId={id} itemName={bundle.name} containers={myContainers.map((c) => ref(c))} candidates={containerCandidates} />
         )}
       </section>
 

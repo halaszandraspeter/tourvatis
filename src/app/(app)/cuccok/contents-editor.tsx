@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useTransition } from "react";
+import { useRef, useTransition, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { SizeBadge } from "@/components/size-badge";
 import { PickDialog, type PickGroup } from "@/components/pick-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/modal";
+import { useDialog } from "@/components/use-dialog";
 import { Input } from "@/components/ui/input";
 import type { BundleSize } from "@/db/schema";
 import { addItemToContainers, addToContainer, createItemInContainer, removeFromContainer } from "./actions";
@@ -16,10 +18,12 @@ export type GearRef = { id: string; name: string; pictureId: string | null; size
 /** A container's contents: list with remove, tick existing items to add, or type a new one. */
 export function ContainerContents({
   containerId,
+  containerName,
   contents,
   candidates,
 }: {
   containerId: string;
+  containerName: string;
   contents: GearRef[];
   /** items not in this container yet, split by whether they are loose or already in another one */
   candidates: PickGroup[];
@@ -42,7 +46,7 @@ export function ContainerContents({
       ) : (
         <ul className="flex flex-col gap-2" data-testid="contents">
           {contents.map((it) => (
-            <li key={it.id} className="relative flex items-center gap-3 rounded-xl border p-2 pr-10">
+            <li key={it.id} className="relative flex items-center gap-3 overflow-hidden rounded-xl border p-2 pr-12">
               <Link href={`/cuccok/${it.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
                 <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="lg" className="rounded-lg" />
                 <span className="flex min-w-0 flex-col gap-1">
@@ -53,17 +57,13 @@ export function ContainerContents({
                   </span>
                 </span>
               </Link>
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon-sm"
-                className="absolute top-1.5 right-1.5 rounded-full shadow-sm"
-                aria-label={`${it.name} kivétele`}
+              <RemoveCorner
+                label={`${it.name} kivétele`}
                 disabled={pending}
-                onClick={() => start(() => removeFromContainer(containerId, it.id))}
+                onConfirm={() => start(() => removeFromContainer(containerId, it.id))}
               >
-                <X />
-              </Button>
+                Kiveszed a(z) <strong>{it.name}</strong> tárgyat a(z) <strong>{containerName}</strong> csomagból?
+              </RemoveCorner>
             </li>
           ))}
         </ul>
@@ -94,7 +94,7 @@ export function ContainerContents({
 }
 
 /** An item's containers: list with remove, tick containers to put it in. */
-export function ItemContainers({ itemId, containers, candidates }: { itemId: string; containers: GearRef[]; candidates: PickGroup[] }) {
+export function ItemContainers({ itemId, itemName, containers, candidates }: { itemId: string; itemName: string; containers: GearRef[]; candidates: PickGroup[] }) {
   const [pending, start] = useTransition();
   return (
     <div className="flex flex-col gap-2" aria-busy={pending}>
@@ -103,7 +103,7 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
       ) : (
         <ul className="flex flex-col gap-2" data-testid="containers">
           {containers.map((c) => (
-            <li key={c.id} className="relative flex items-center gap-3 rounded-xl border p-2 pr-10">
+            <li key={c.id} className="relative flex items-center gap-3 overflow-hidden rounded-xl border p-2 pr-12">
               <Link href={`/cuccok/${c.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
                 <Avatar kind="container" name={c.name} pictureId={c.pictureId} size="lg" className="rounded-lg" />
                 <span className="flex min-w-0 flex-col gap-1">
@@ -111,17 +111,13 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
                   <SizeBadge size={c.size} />
                 </span>
               </Link>
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon-sm"
-                className="absolute top-1.5 right-1.5 rounded-full shadow-sm"
-                aria-label={`Kivétel ebből: ${c.name}`}
+              <RemoveCorner
+                label={`Kivétel ebből: ${c.name}`}
                 disabled={pending}
-                onClick={() => start(() => removeFromContainer(c.id, itemId))}
+                onConfirm={() => start(() => removeFromContainer(c.id, itemId))}
               >
-                <X />
-              </Button>
+                Kiveszed a(z) <strong>{itemName}</strong> tárgyat a(z) <strong>{c.name}</strong> csomagból?
+              </RemoveCorner>
             </li>
           ))}
         </ul>
@@ -139,5 +135,41 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Remove button as a tab in the card's top-right corner (square outer corner, clipped by the
+ * card's rounding — like the size badge on pictures), big enough for a thumb. Asks first.
+ */
+function RemoveCorner({ label, disabled, onConfirm, children }: { label: string; disabled?: boolean; onConfirm: () => void; children: ReactNode }) {
+  const dialog = useDialog();
+  const { open, close } = dialog;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+        onClick={open}
+        className="absolute top-0 right-0 flex size-11 items-center justify-center rounded-bl-xl border-b border-l bg-muted/70 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:opacity-50"
+      >
+        <X className="size-5" />
+      </button>
+      <ConfirmDialog
+        dialog={dialog}
+        title="Kiveszed a csomagból?"
+        confirmLabel="Igen, kiveszem"
+        testId="unlink-confirm"
+        onConfirm={() => {
+          close();
+          onConfirm();
+        }}
+      >
+        <p>{children}</p>
+        <p className="mt-2 text-muted-foreground">Maga a tárgy megmarad, csak ebből a csomagból kerül ki.</p>
+      </ConfirmDialog>
+    </>
   );
 }

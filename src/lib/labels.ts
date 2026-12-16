@@ -117,3 +117,11 @@ export function shortAddress(address: string) {
     .filter((p) => p && !/^\d{4}$/.test(p) && !/^(Magyarország|Hungary)$/i.test(p));
   return parts.join(", ");
 }
+
+/** Two lines for an address: the city, then street and number (no postcode, no country). */
+export function splitAddress(address: string): { city: string; street: string | null } {
+  const parts = shortAddress(address).split(", ").filter(Boolean);
+  const street = parts.find((p) => /\d/.test(p)) ?? null;
+  const city = parts.find((p) => p !== street) ?? parts[0] ?? address;
+  return { city, street: street === city ? null : street };
+}
