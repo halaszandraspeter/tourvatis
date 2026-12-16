@@ -7,16 +7,15 @@ import { Modal } from "@/components/modal";
 import { SizeBadge } from "@/components/size-badge";
 import { Car, Home, MoveRight, Pencil, Warehouse } from "lucide-react";
 import { db, schema } from "@/db";
-import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
+import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
-import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { locFromRow } from "@/lib/gear";
 import { currentLocations, gearContents, locationNamer } from "@/lib/gear-server";
 import { formatDateTime } from "@/lib/time";
-import { deleteBundle, moveBundle } from "../actions";
+import { moveBundle } from "../actions";
 import { BundleForm } from "../bundle-form";
 import { ContainerContents, ItemContainers, type GearRef } from "../contents-editor";
 
@@ -80,13 +79,11 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
     <div className="max-w-xl">
       <PageHeader title={bundle.name} back="/cuccok">
         <Modal label="Szerkesztés" icon={<Pencil />} title={`${gearKindLabel[bundle.kind]} szerkesztése`} testId="edit">
-          <BundleForm bundle={bundle} />
-          <Separator className="my-5" />
-          <DeleteForm action={deleteBundle} id={bundle.id} confirmText={`Biztosan törlöd: ${bundle.name}?`} />
+          <BundleForm bundle={bundle} contentCount={inside.length} />
         </Modal>
       </PageHeader>
       <div className="-mt-2 mb-4 flex items-center gap-3">
-        <Avatar kind={isContainer ? "container" : "bundle"} name={bundle.name} pictureId={bundle.pictureId} size="lg" />
+        <Avatar kind={isContainer ? "container" : "bundle"} name={bundle.name} pictureId={bundle.pictureId} size="xl" className="rounded-xl" />
         <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
           <span className="flex items-center gap-2">
             {gearKindLabel[bundle.kind]} <SizeBadge size={bundle.size} />

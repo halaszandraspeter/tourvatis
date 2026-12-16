@@ -7,9 +7,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { PictureInput } from "@/components/picture-input";
 import { bundleSizeLabel, bundleSizeSeats, bundleSizes } from "@/lib/labels";
 import { Briefcase, Package } from "lucide-react";
-import { saveBundle } from "./actions";
+import { deleteBundle, saveBundle } from "./actions";
+import { ConfirmOnSubmit, DeleteButton } from "@/components/confirm-actions";
 
-export async function BundleForm({ bundle, kind: initialKind }: { bundle?: Bundle; kind?: GearKind }) {
+export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }: { bundle?: Bundle; kind?: GearKind; contentCount?: number }) {
   const members = await db
     .select({ id: schema.person.id, name: schema.person.name })
     .from(schema.person)
@@ -20,7 +21,7 @@ export async function BundleForm({ bundle, kind: initialKind }: { bundle?: Bundl
   const home = bundle?.home === "person_home" && bundle.homePersonId ? `person:${bundle.homePersonId}` : "practice_room";
 
   return (
-    <ActionForm action={saveBundle}>
+    <ActionForm action={saveBundle} footer={bundle ? <DeleteButton action={deleteBundle} id={bundle.id} name={bundle.name} redirectTo="/cuccok" /> : undefined}>
       {bundle && <input type="hidden" name="id" value={bundle.id} />}
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Típus</legend>
@@ -41,8 +42,20 @@ export async function BundleForm({ bundle, kind: initialKind }: { bundle?: Bundl
             </label>
           ))}
         </div>
-        {bundle?.kind === "container" && (
-          <p className="text-xs text-muted-foreground">Ha tárggyá alakítod, a benne lévő tárgyak kikerülnek belőle (maguk a tárgyak megmaradnak).</p>
+        {bundle?.kind === "container" && contentCount > 0 && (
+          <ConfirmOnSubmit
+            field="kind"
+            value="item"
+            title="Tárggyá alakítod?"
+            confirmLabel="Igen, tárgy lesz"
+            testId="kind-confirm"
+          >
+            <p>
+              A(z) <strong>{bundle.name}</strong> most {contentCount} tárgyat tartalmaz. Ha tárggyá alakítod, ezek
+              kikerülnek belőle, és ezután külön, önálló tárgyként szerepelnek.
+            </p>
+            <p className="mt-2 text-muted-foreground">Maguk a tárgyak megmaradnak, csak már nem lesznek ebben a csomagban.</p>
+          </ConfirmOnSubmit>
         )}
       </fieldset>
       <Field label="Név" htmlFor="name">

@@ -1,13 +1,55 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DIALOG_CLASS, useDialog } from "@/components/use-dialog";
 import { cn } from "@/lib/utils";
 
+/** The popup's frame: grab handle on phones, title, X, scrolling body. */
+export function DialogFrame({
+  dialog,
+  title,
+  children,
+  testId,
+  className,
+}: {
+  dialog: ReturnType<typeof useDialog>;
+  title: string;
+  children: ReactNode;
+  testId?: string;
+  className?: string;
+}) {
+  const { attach, onTouchStart, onTouchMove, onTouchEnd, close } = dialog;
+  return (
+    <dialog
+      ref={attach}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+      className={cn(DIALOG_CLASS, className)}
+      data-testid={testId}
+    >
+      <div className="sticky top-0 z-10 border-b bg-card">
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" aria-hidden />
+        <div className="flex items-center justify-between px-4 py-3">
+          <h2 className="font-semibold">{title}</h2>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()}>
+            <X />
+          </Button>
+        </div>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
 /**
- * A button that opens a popup (native <dialog>: focus trap, Esc to close, works on phones).
- * Closes by itself when a form inside saves successfully (ActionForm's "action-ok" event).
+ * A button that opens a popup. Closes by itself when a form inside saves successfully
+ * (ActionForm's "action-ok" event); back button and swipe-down close it on phones.
  */
 export function Modal({
   label,
@@ -26,38 +68,62 @@ export function Modal({
   testId?: string;
   className?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useDialog();
+  const { element, close } = dialog;
   useEffect(() => {
-    const d = dialog.current;
+    const d = element();
     if (!d) return;
-    const done = () => d.close();
+    const done = () => close();
     d.addEventListener("action-ok", done);
     return () => d.removeEventListener("action-ok", done);
-  }, []);
+  }, [element, close]);
   return (
     <>
-      <Button type="button" variant={variant} className={className} onClick={() => dialog.current?.showModal()} data-testid={testId}>
+      <Button type="button" variant={variant} className={className} onClick={dialog.open} data-testid={testId}>
         {icon}
         {label}
       </Button>
-      <dialog
-        ref={dialog}
-        onClick={(e) => {
-          if (e.target === dialog.current) dialog.current?.close();
-        }}
-        className={cn(
-          "m-auto w-[min(32rem,calc(100vw-1.5rem))] rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60",
-        )}
-        data-testid={testId ? `${testId}-dialog` : undefined}
-      >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-card px-4 py-3">
-          <h2 className="font-semibold">{title}</h2>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => dialog.current?.close()}>
-            <X />
-          </Button>
+      <DialogFrame dialog={dialog} title={title} testId={testId ? `${testId}-dialog` : undefined}>
+        <div data-scroll className="max-h-[75vh] overflow-y-auto p-4">
+          {children}
         </div>
-        <div className="max-h-[75vh] overflow-y-auto p-4">{children}</div>
-      </dialog>
+      </DialogFrame>
     </>
+  );
+}
+
+/**
+ * "Are you sure?" popup, opened from code. Renders its own <dialog>, so it may sit inside a
+ * form without nesting forms.
+ */
+export function ConfirmDialog({
+  dialog,
+  title,
+  children,
+  confirmLabel,
+  destructive,
+  onConfirm,
+  testId,
+}: {
+  dialog: ReturnType<typeof useDialog>;
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => void;
+  testId?: string;
+}) {
+  return (
+    <DialogFrame dialog={dialog} title={title} testId={testId} className="sm:w-[min(26rem,calc(100vw-1.5rem))]">
+      <div className="p-4 text-sm leading-relaxed">{children}</div>
+      <div className="flex justify-end gap-2 border-t px-4 py-3">
+        <Button type="button" variant="ghost" onClick={() => dialog.close()}>
+          Mégse
+        </Button>
+        <Button type="button" variant={destructive ? "destructive" : "default"} onClick={onConfirm} data-testid={testId ? `${testId}-ok` : undefined}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </DialogFrame>
   );
 }

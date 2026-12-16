@@ -2,8 +2,8 @@ import { Briefcase, Car, Package } from "lucide-react";
 import { accent, type AccentKey, ACCENTS } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 
-const SIZES = { xs: "size-5 text-[9px]", sm: "size-7 text-[11px]", md: "size-9 text-xs", lg: "size-16 text-lg" } as const;
-const ICON = { xs: "size-3", sm: "size-4", md: "size-5", lg: "size-8" } as const;
+const SIZES = { xs: "size-5 text-[9px]", sm: "size-7 text-[11px]", md: "size-9 text-xs", lg: "size-16 text-lg", xl: "size-24 text-2xl" } as const;
+const ICON = { xs: "size-3", sm: "size-4", md: "size-5", lg: "size-8", xl: "size-12" } as const;
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);

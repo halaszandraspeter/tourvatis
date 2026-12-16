@@ -12,10 +12,8 @@ if (process.env.VERCEL_ENV === "production") {
     process.exit(1);
   }
   try {
-    run("npx drizzle-kit migrate");
+    run("node scripts/migrate.mjs");
   } catch {
-    // Print the real database error, then fail the build.
-    try { execSync("node scripts/migrate-diagnose.mjs", { stdio: "inherit" }); } catch {}
     process.exit(1);
   }
 } else {

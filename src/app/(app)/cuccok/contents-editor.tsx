@@ -40,18 +40,23 @@ export function ContainerContents({
       {contents.length === 0 ? (
         <p className="text-sm text-muted-foreground">Még üres. Tegyél bele meglévő tárgyakat, vagy írj be újat.</p>
       ) : (
-        <ul className="flex flex-col gap-1.5" data-testid="contents">
+        <ul className="flex flex-col gap-2" data-testid="contents">
           {contents.map((it) => (
-            <li key={it.id} className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm">
-              <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="xs" />
-              <Link href={`/cuccok/${it.id}`} className="min-w-0 flex-1 truncate hover:underline">
-                {it.name}
+            <li key={it.id} className="flex items-center gap-3 rounded-xl border p-2 pr-1">
+              <Link href={`/cuccok/${it.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
+                <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="lg" className="rounded-lg" />
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate text-base font-medium">{it.name}</span>
+                  <span className="flex items-center gap-2">
+                    <SizeBadge size={it.size} />
+                    {it.sub && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{it.sub}</span>}
+                  </span>
+                </span>
               </Link>
-              {it.sub && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{it.sub}</span>}
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label={`${it.name} kivétele`}
                 disabled={pending}
                 onClick={() => start(() => removeFromContainer(containerId, it.id))}
@@ -95,18 +100,20 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
       {containers.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nincs csomagban, magában utazik.</p>
       ) : (
-        <ul className="flex flex-col gap-1.5" data-testid="containers">
+        <ul className="flex flex-col gap-2" data-testid="containers">
           {containers.map((c) => (
-            <li key={c.id} className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm">
-              <Avatar kind="container" name={c.name} pictureId={c.pictureId} size="xs" />
-              <Link href={`/cuccok/${c.id}`} className="min-w-0 flex-1 truncate hover:underline">
-                {c.name}
+            <li key={c.id} className="flex items-center gap-3 rounded-xl border p-2 pr-1">
+              <Link href={`/cuccok/${c.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
+                <Avatar kind="container" name={c.name} pictureId={c.pictureId} size="lg" className="rounded-lg" />
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate text-base font-medium">{c.name}</span>
+                  <SizeBadge size={c.size} />
+                </span>
               </Link>
-              <SizeBadge size={c.size} />
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label={`Kivétel ebből: ${c.name}`}
                 disabled={pending}
                 onClick={() => start(() => removeFromContainer(c.id, itemId))}

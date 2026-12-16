@@ -75,7 +75,8 @@ export async function deleteBundle(_prev: ActionResult, fd: FormData): Promise<A
   if (b?.pictureId) await db.delete(schema.picture).where(eq(schema.picture.id, b.pictureId));
   if (b) await logChange("bundle", id, `Cucc törölve: ${b.name}`);
   revalidatePath("/cuccok");
-  redirect("/cuccok");
+  // The page moves on by itself (replacing the deleted cucc's page in the history).
+  return { ok: true };
 }
 
 const MoveForm = z.object({

@@ -15,11 +15,14 @@ export function ActionForm({
   children,
   className,
   submitLabel = "Mentés",
+  footer,
 }: {
   action: FormAction;
   children: ReactNode;
   className?: string;
   submitLabel?: string;
+  /** shown on the left of the save button, e.g. a delete button */
+  footer?: ReactNode;
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const form = useRef<HTMLFormElement>(null);
@@ -36,7 +39,14 @@ export function ActionForm({
         </p>
       )}
       {state?.ok && <p className="text-sm text-emerald-700">Mentve ✓</p>}
-      <SubmitButton>{submitLabel}</SubmitButton>
+      {footer ? (
+        <div className="flex items-center justify-between gap-2 border-t pt-4">
+          {footer}
+          <SubmitButton>{submitLabel}</SubmitButton>
+        </div>
+      ) : (
+        <SubmitButton>{submitLabel}</SubmitButton>
+      )}
     </form>
   );
 }

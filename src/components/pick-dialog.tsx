@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { DIALOG_CLASS, useDialog } from "@/components/use-dialog";
 import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ export function PickDialog({
   onConfirm: (ids: string[]) => void;
   testId?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { attach, open, close: closeDialog, onTouchStart, onTouchMove, onTouchEnd } = useDialog();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const shown = groups.filter((g) => g.items.length > 0);
   if (!shown.length) return null;
@@ -37,8 +38,8 @@ export function PickDialog({
       else next.add(id);
       return next;
     });
-  const close = () => {
-    dialog.current?.close();
+  const close = (then?: () => void) => {
+    closeDialog(then);
     setPicked(new Set());
   };
 
@@ -49,26 +50,30 @@ export function PickDialog({
         variant="outline"
         size="sm"
         className="self-start border-dashed text-muted-foreground"
-        onClick={() => dialog.current?.showModal()}
+        onClick={open}
         data-testid={testId}
       >
         <Plus /> {label}
       </Button>
       <dialog
-        ref={dialog}
+        ref={attach}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
         onClose={() => setPicked(new Set())}
         onClick={(e) => {
-          if (e.target === dialog.current) close();
+          if (e.target === e.currentTarget) close();
         }}
-        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60"
+        className={DIALOG_CLASS}
       >
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" aria-hidden />
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={close}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()}>
             <X />
           </Button>
         </div>
-        <div className="max-h-[60vh] overflow-y-auto px-2 py-2">
+        <div data-scroll className="max-h-[60vh] overflow-y-auto px-2 py-2">
           {shown.map((g) => (
             <div key={g.title} className="mb-2">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground uppercase">{g.title}</div>
@@ -111,7 +116,7 @@ export function PickDialog({
           ))}
         </div>
         <div className="flex justify-end gap-2 border-t px-4 py-3">
-          <Button type="button" variant="ghost" onClick={close}>
+          <Button type="button" variant="ghost" onClick={() => close()}>
             Mégse
           </Button>
           <Button
@@ -119,8 +124,7 @@ export function PickDialog({
             disabled={picked.size === 0}
             onClick={() => {
               const ids = [...picked];
-              close();
-              onConfirm(ids);
+              close(() => onConfirm(ids));
             }}
             data-testid={testId ? `${testId}-ok` : undefined}
           >
