@@ -73,9 +73,10 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
   // Who / what stays behind on a band trip: people not in a car, and needed gear not packed
   // (without a gear list on the first gear trip, "needed" would be everything, so skip it then).
   const firstGearStep = boards.find((b) => b.gear)?.stepId;
+  // Gyülekezés / Hazaindulás: people whose way there / home isn't set up yet.
   const leftBehind = (b: (typeof boards)[number]) =>
     b.moveType !== "band"
-      ? []
+      ? b.poolPeople.filter((p) => !p.mode).map((p) => p.name)
       : [
           ...b.poolPeople.map((p) => p.name),
           ...(b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles.map((x) => x.name) : []),
@@ -83,7 +84,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
   const moves = new Map(
     boards.map((b) => [
       b.stepId,
-      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b), left: leftBehind(b) },
+      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b), left: leftBehind(b), leftLabel: b.moveType === "band" ? "Lemarad" : "Még nincs beosztva" },
     ]),
   );
   const warningText = (w: TimelineWarning) =>

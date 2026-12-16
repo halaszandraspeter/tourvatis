@@ -79,7 +79,7 @@ export function TimelineView({
   /** forecast per step id */
   weather?: Map<string, WeatherSlot> | null;
   /** move step id → its car board and a one-line summary */
-  moves?: Map<string, { board: ReactNode; summary: string | null; left?: string[] }>;
+  moves?: Map<string, { board: ReactNode; summary: string | null; left?: string[]; leftLabel?: string }>;
 }) {
   const after = new Map(warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, w] as const])));
   const timed = steps.filter((s) => s.start && s.skipReason === null);
@@ -133,7 +133,7 @@ export function TimelineView({
               {nowBefore === s.id && <NowLine now={now} />}
               {to ? (
                 <>
-                  <DriveConnector step={s} from={from} to={to} status={status} board={moves?.get(s.id)?.board} left={moves?.get(s.id)?.left} />
+                  <DriveConnector step={s} from={from} to={to} status={status} board={moves?.get(s.id)?.board} left={moves?.get(s.id)?.left} leftLabel={moves?.get(s.id)?.leftLabel} />
                   {s.skipReason === null && <Station name={to} />}
                 </>
               ) : (

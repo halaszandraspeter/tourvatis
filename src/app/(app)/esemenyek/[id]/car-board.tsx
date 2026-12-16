@@ -11,7 +11,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { AlertTriangle, Car as CarIcon, GripVertical, Package, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Car as CarIcon, GripVertical, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
 import { DialogFrame } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
 import { NativeSelect } from "@/components/form";
@@ -234,8 +234,9 @@ function PersonSetup({ stepId, person }: { stepId: string; person: PoolPerson })
   const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
   return (
     <>
-      <button type="button" onClick={open} className="flex items-center gap-1.5 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
-        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="xs" /> {person.name}
+      <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
+        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="xs" />
+        <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
         {mode && person.time && <span className="text-xs text-muted-foreground tabular-nums">· {formatTime(person.time)}</span>}
         {mode && !person.time && person.note && <span className="text-xs text-amber-800 dark:text-amber-400">· {person.note}</span>}
       </button>
@@ -481,22 +482,36 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
         </p>
       )}
 
-      <Drop id={`driver:${car.eventCarId}`} className={cn("rounded-lg p-2", a.soft)}>
-        {/* The driver is set by dragging someone here. */}
-        <div className="flex items-center gap-2" data-testid="driver">
-          <span className={cn("text-xs font-medium", a.text)}>Sofőr</span>
+      <div className="flex flex-col gap-1.5">
+        {/* The driver is the first person card: same card, the car's colour behind it, a steering wheel.
+            Set by dragging someone onto it. */}
+        <Drop id={`driver:${car.eventCarId}`} className="rounded-lg">
           {car.driver ? (
-            <Chip id={`person:${car.driver.personId}`} className="bg-background">
-              <Avatar name={car.driver.name} seed={car.driver.personId} pictureId={car.driver.pictureId} size="xs" /> {car.driver.name}
+            <Chip id={`person:${car.driver.personId}`} className={cn(a.soft, a.border)}>
+              <div className="flex min-w-0 flex-1 flex-col gap-1" data-testid="driver">
+                <div className="flex items-center gap-1.5">
+                  <Avatar name={car.driver.name} seed={car.driver.personId} pictureId={car.driver.pictureId} size="xs" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{car.driver.name}</span>
+                  <span className={cn("inline-flex items-center gap-1 rounded-full bg-background/70 px-1.5 py-0.5 text-xs font-medium", a.text)}>
+                    <SteeringWheel className="size-3.5" aria-hidden /> Sofőr
+                  </span>
+                  <OpForm fields={{ op: "setDriver", eventCarId: car.eventCarId, personId: "" }}>
+                    <Button type="submit" variant="ghost" size="icon-xs" aria-label={`${car.driver.name} kivétele`}>
+                      <X />
+                    </Button>
+                  </OpForm>
+                </div>
+                <span className="text-xs text-muted-foreground" data-testid="car-route">{routeLine(board, car)}</span>
+              </div>
             </Chip>
           ) : (
-            <span className="text-xs text-muted-foreground">húzz ide valakit</span>
+            <div className={cn("flex items-center gap-1.5 rounded-lg border border-dashed px-2 py-1.5 text-sm", a.soft)} data-testid="driver">
+              <SteeringWheel className={cn("size-4", a.text)} aria-hidden />
+              <span className="text-muted-foreground">Sofőr: húzz ide valakit</span>
+              <span className="sr-only" data-testid="car-route">{routeLine(board, car)}</span>
+            </div>
           )}
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground" data-testid="car-route">{routeLine(board, car)}</p>
-      </Drop>
-
-      <div className="flex flex-col gap-1.5">
+        </Drop>
         {car.passengers.map((p) => (
           <Chip key={p.personId} id={`person:${p.personId}`}>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -781,7 +796,7 @@ export function MoveBoard({
         {board.moveType !== "band" && board.poolPeople.length > 0 && (
           <div className="mb-2 flex flex-col gap-2" data-testid="own-way">
             {board.poolPeople.some((p) => !p.mode) && (
-              <div className="flex flex-wrap gap-1.5" data-testid="not-set">
+              <div className="flex flex-col gap-1.5" data-testid="not-set">
                 {board.poolPeople
                   .filter((p) => !p.mode)
                   .map((p) => (
@@ -803,7 +818,7 @@ export function MoveBoard({
                       </span>
                       {travelModeLabel[m]}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-col gap-1.5">
                       {board.poolPeople
                         .filter((p) => p.mode === m)
                         .map((p) => (

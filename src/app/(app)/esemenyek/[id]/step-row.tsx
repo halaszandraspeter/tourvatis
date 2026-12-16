@@ -142,7 +142,14 @@ export const NODE_COL = "relative flex w-10 shrink-0 justify-center";
 function TimeUnder({ step, className }: { step: ComputedStep; className?: string }) {
   if (!step.start || step.skipReason !== null) return null;
   return (
-    <span className={cn("relative mt-1 rounded bg-background px-0.5 font-mono text-[11px] leading-tight font-semibold tabular-nums sm:hidden", className)} data-testid="time-under">
+    // Hangs under the circle without taking space, so the circle stays centred on its card.
+    <span
+      className={cn(
+        "absolute top-full left-1/2 mt-1 -translate-x-1/2 rounded bg-background px-0.5 font-mono text-[11px] leading-tight font-semibold whitespace-nowrap tabular-nums sm:hidden",
+        className,
+      )}
+      data-testid="time-under"
+    >
       {formatTime(step.start)}
     </span>
   );
@@ -184,8 +191,9 @@ export function StepCard({
           {step.start ? formatTime(step.start) : "–"}
         </span>
       </span>
-      <span className={cn(NODE_COL, "flex-col items-center justify-start pt-2")} aria-hidden>
-        <span className="rounded-full bg-background">
+      {/* Circle centred on the closed card (card min-height 4rem, row padding 0.25rem). */}
+      <span className={cn(NODE_COL, "items-start pt-3")} aria-hidden>
+        <span className="relative rounded-full bg-background">
           <span
             className={cn(
               "flex size-10 items-center justify-center rounded-full border-2",
@@ -195,8 +203,8 @@ export function StepCard({
           >
             {createElement(iconOf(step), { className: "size-5" })}
           </span>
+          <TimeUnder step={step} className={isShow ? a.text : undefined} />
         </span>
-        <TimeUnder step={step} className={isShow ? a.text : undefined} />
       </span>
       <details
         className={cn(
@@ -237,14 +245,16 @@ export function DriveConnector({
   status,
   board,
   left,
+  leftLabel = "Lemarad",
 }: {
   step: ComputedStep;
   from: string;
   to: string;
   status: StepStatus | null;
   board?: ReactNode;
-  /** people and needed gear not in any car of this trip */
+  /** people and needed gear not in any car of this trip (or not set up yet) */
   left?: string[];
+  leftLabel?: string;
 }) {
   const skipped = step.skipReason !== null;
   return (
@@ -265,7 +275,7 @@ export function DriveConnector({
           </>
         )}
       </span>
-      <span className={cn(NODE_COL, "flex-col items-center justify-center")} aria-hidden>
+      <span className={cn(NODE_COL, "items-center")} aria-hidden>
         <span
           className={cn(
             "absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full",
@@ -280,12 +290,13 @@ export function DriveConnector({
           )}
         >
           {createElement(iconOf(step), { className: "size-4" })}
+          <TimeUnder step={step} className="text-sky-700 dark:text-sky-300" />
         </span>
-        <TimeUnder step={step} className="text-sky-700 dark:text-sky-300" />
       </span>
-      <details className="group min-w-0 flex-1 self-center">
+      {/* A see-through card with a dashed outline: a trip, not an activity, but not floating either. */}
+      <details className="group my-1 min-w-0 flex-1 self-center rounded-xl border border-dashed border-sky-500/50 open:bg-muted/20" data-testid="travel-card">
         <summary
-          className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-2 py-3 hover:bg-muted/40"
+          className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2.5 hover:bg-sky-500/5"
           aria-label={skipped ? `${step.label}: kihagyva` : `${step.label}: indulás ${step.start ? formatTime(step.start) : "?"}, ${from} → ${to}`}
         >
           <span className="flex min-w-0 flex-1 flex-col text-sm">
@@ -305,7 +316,7 @@ export function DriveConnector({
                   <span className="flex items-start gap-1 text-xs text-amber-800 dark:text-amber-400" data-testid="left-behind">
                     <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
                     <span>
-                      Lemarad: {left.join(", ")} ({left.length})
+                      {leftLabel}: {left.join(", ")} ({left.length})
                     </span>
                   </span>
                 )}
@@ -314,7 +325,7 @@ export function DriveConnector({
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <div className="mb-1 overflow-hidden rounded-xl border bg-muted/30">
+        <div className="mx-2 mb-2 overflow-hidden rounded-xl border bg-muted/30">
           {board && !skipped && <div className="p-3">{board}</div>}
           <StepSettings step={step} />
         </div>
