@@ -50,7 +50,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
-  const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next, needs } = data;
+  const { event, venue, timeline, attendees, settings, boards, start, startLabel, previous, next, needs, needDuplicates } = data;
   const [venues, people, me, earlier, log, allBundles, gearTemplates] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
@@ -266,7 +266,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         startLabel={boards.find((b) => b.moveType === "gather")?.toLabel ?? startLabel}
       />
 
-      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} hasGearMove={boards.some((b) => b.gear)} />
+      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} hasGearMove={boards.some((b) => b.gear)} duplicates={needDuplicates} />
 
 
       {log.rows.length > 0 && (

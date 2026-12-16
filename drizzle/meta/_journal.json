@@ -78,6 +78,13 @@
       "when": 1797366690364,
       "tag": "0010_settings_gather",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797407397349,
+      "tag": "0011_gear_kinds",
+      "breakpoints": true
     }
   ]
 }

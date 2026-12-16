@@ -40,9 +40,9 @@ export async function CarForm({ car, defaultOwnerId }: { car?: Car; defaultOwner
         <Field
           label="Csomagtartó (ülésnyi hely)"
           htmlFor="trunkSlots"
-          hint="Hány ülésnyi cucc fér hátra. Egy ülésre 1 nagy, 2 közepes vagy 4 kicsi cucc fér."
+          hint="Hány ülésnyi cucc fér hátra, félülésenként (pl. 2,5). Egy ülésre 1 nagy, 2 közepes vagy 4 kicsi cucc fér, egy extra nagy másfél ülést foglal."
         >
-          <Input id="trunkSlots" name="trunkSlots" type="number" min={0} max={12} defaultValue={car?.trunkSlots ?? 2} required />
+          <Input id="trunkSlots" name="trunkSlots" type="number" inputMode="decimal" min={0} max={12} step={0.5} defaultValue={car?.trunkSlots ?? 2} required />
         </Field>
         <Field label="Szín a képernyőn" htmlFor="color" hint="Erről ismered fel az autót a beosztásban.">
           <NativeSelect id="color" name="color" defaultValue={car?.color ?? ""}>

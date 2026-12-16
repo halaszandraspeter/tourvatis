@@ -1,38 +1,63 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { Bundle, BundleItem } from "@/db/schema";
+import type { Bundle, GearKind } from "@/db/schema";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PictureInput } from "@/components/picture-input";
-import { bundleSizeLabel, bundleSizes } from "@/lib/labels";
+import { bundleSizeLabel, bundleSizeSeats, bundleSizes } from "@/lib/labels";
+import { Briefcase, Package } from "lucide-react";
 import { saveBundle } from "./actions";
 
-export async function BundleForm({ bundle, items = [] }: { bundle?: Bundle; items?: BundleItem[] }) {
+export async function BundleForm({ bundle, kind: initialKind }: { bundle?: Bundle; kind?: GearKind }) {
   const members = await db
     .select({ id: schema.person.id, name: schema.person.name })
     .from(schema.person)
     .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
     .orderBy(asc(schema.person.name));
 
+  const kind = bundle?.kind ?? initialKind ?? "item";
   const home = bundle?.home === "person_home" && bundle.homePersonId ? `person:${bundle.homePersonId}` : "practice_room";
 
   return (
     <ActionForm action={saveBundle}>
       {bundle && <input type="hidden" name="id" value={bundle.id} />}
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">Típus</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {([
+            ["item", Package, "Tárgy", "Egy dolog: gitár, láb, kábeldob."],
+            ["container", Briefcase, "Csomag", "Tok, táska, láda, amibe tárgyak kerülnek."],
+          ] as const).map(([value, Icon, label, hint]) => (
+            <label
+              key={value}
+              className="flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm has-checked:border-amber-500 has-checked:bg-amber-50 dark:has-checked:border-amber-600 dark:has-checked:bg-amber-950/40"
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <input type="radio" name="kind" value={value} defaultChecked={kind === value} className="size-4 accent-amber-600" />
+                <Icon className="size-4 text-amber-600 dark:text-amber-400" aria-hidden /> {label}
+              </span>
+              <span className="text-xs text-muted-foreground">{hint}</span>
+            </label>
+          ))}
+        </div>
+        {bundle?.kind === "container" && (
+          <p className="text-xs text-muted-foreground">Ha tárggyá alakítod, a benne lévő tárgyak kikerülnek belőle (maguk a tárgyak megmaradnak).</p>
+        )}
+      </fieldset>
       <Field label="Név" htmlFor="name">
-        <Input id="name" name="name" defaultValue={bundle?.name} required placeholder="pl. Dob hardver" />
+        <Input id="name" name="name" defaultValue={bundle?.name} required placeholder={kind === "container" ? "pl. Dob hardver tok" : "pl. Lábgép"} />
       </Field>
       <PictureInput pictureId={bundle?.pictureId} />
       <Field
         label="Méret (opcionális)"
         htmlFor="size"
-        hint="Ebből becsüljük, elfér-e a cucc az autóban: egy ülésnyi helyre 1 nagy, 2 közepes vagy 4 kicsi fér."
+        hint="Ebből becsüljük, elfér-e a cucc az autóban. Egy csomagnál csak a csomag mérete számít, a benne lévőké nem."
       >
         <NativeSelect id="size" name="size" defaultValue={bundle?.size ?? ""}>
           <option value="">– nincs megadva –</option>
           {bundleSizes.map((s) => (
-            <option key={s} value={s}>{bundleSizeLabel[s]}</option>
+            <option key={s} value={s}>{bundleSizeLabel[s]} ({bundleSizeSeats[s]})</option>
           ))}
         </NativeSelect>
       </Field>
@@ -47,15 +72,6 @@ export async function BundleForm({ bundle, items = [] }: { bundle?: Bundle; item
             <option key={m.id} value={`person:${m.id}`}>{m.name} otthona</option>
           ))}
         </NativeSelect>
-      </Field>
-      <Field label="Tartalom" htmlFor="items" hint="Soronként egy tétel. Csak tájékoztató lista.">
-        <Textarea
-          id="items"
-          name="items"
-          rows={6}
-          defaultValue={items.map((i) => i.name).join("\n")}
-          placeholder={"lábgép\nhi-hat állvány\n2× cintányérállvány"}
-        />
       </Field>
       <Field label="Megjegyzés" htmlFor="notes">
         <Textarea id="notes" name="notes" defaultValue={bundle?.notes ?? ""} />

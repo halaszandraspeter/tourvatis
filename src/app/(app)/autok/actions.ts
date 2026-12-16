@@ -17,7 +17,11 @@ const CarForm = z.object({
   plate: reqText("Rendszám kötelező").transform((v) => v.toUpperCase().replace(/\s+/g, "")),
   model: optText,
   seats: z.coerce.number().int().min(1, "Legalább 1 ülés").max(9, "Max. 9 ülés"),
-  trunkSlots: z.coerce.number().int().min(0, "Legalább 0").max(12, "Max. 12").catch(2),
+  // Halves allowed (2.5); a comma works too.
+  trunkSlots: z.preprocess(
+    (v) => (typeof v === "string" ? v.replace(",", ".") : v),
+    z.coerce.number().min(0, "Legalább 0").max(12, "Max. 12").multipleOf(0.5, "Fél ülésenként adható meg (pl. 2,5)"),
+  ),
   color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   notes: optText,
 });

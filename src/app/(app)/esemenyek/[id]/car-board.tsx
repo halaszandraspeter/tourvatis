@@ -23,7 +23,7 @@ import { stopLabel } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { boardAction, boardFormAction } from "./board-actions";
-import { PickDialog } from "./pick-dialog";
+import { PickDialog } from "@/components/pick-dialog";
 
 type Person = BoardPerson;
 /** Active people not coming yet; choosing one in a car adds them to the event. */
@@ -92,7 +92,7 @@ function applyMove(board: Board, m: Move): Board {
       ...board,
       cars: cars.filter((x) => x !== c),
       poolPeople: [...board.poolPeople, ...(c.driver ? [c.driver] : []), ...c.passengers.map((p) => ({ personId: p.personId, name: p.name, pictureId: p.pictureId }))],
-      poolBundles: [...board.poolBundles, ...c.bundles.map((b) => ({ bundleId: b.bundleId, name: b.name, size: b.size, pictureId: b.pictureId }))],
+      poolBundles: [...board.poolBundles, ...c.bundles.map((b) => ({ bundleId: b.bundleId, name: b.name, size: b.size, pictureId: b.pictureId, container: b.container, contents: b.contents, inside: b.inside }))],
     };
   }
   if (m.kind === "addCar") {
@@ -283,10 +283,12 @@ function SeatMap({ car, people, cargo }: { car: BoardCar; people: number; cargo:
         />
       ))}
       {car.trunkSlots > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" />}
-      {Array.from({ length: car.trunkSlots }, (_, i) => {
-        const fill = Math.max(0, Math.min(1, inTrunk - i));
+      {Array.from({ length: Math.ceil(car.trunkSlots) }, (_, i) => {
+        // A half-seat boot ends in a half-width box.
+        const part = Math.min(1, car.trunkSlots - i);
+        const fill = Math.max(0, Math.min(1, (inTrunk - i) / part));
         return (
-          <span key={`t${i}`} className="relative size-3.5 overflow-hidden rounded-sm border border-amber-400/70">
+          <span key={`t${i}`} className={cn("relative h-3.5 overflow-hidden rounded-sm border border-amber-400/70", part < 1 ? "w-2" : "w-3.5")}>
             <span className="absolute inset-y-0 left-0 bg-amber-300 dark:bg-amber-600" style={{ width: `${fill * 100}%` }} />
           </span>
         );
@@ -364,7 +366,7 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
         >
           <AlertTriangle className="mt-px size-3.5 shrink-0" />
           <span>
-            A cucc nagyjából {cargo.cargoSeats.toLocaleString("hu-HU")} ülésnyi, a csomagtartóba {car.trunkSlots} fér: {cargo.overflow} ülést
+            A cucc nagyjából {cargo.cargoSeats.toLocaleString("hu-HU")} ülésnyi, a csomagtartóba {car.trunkSlots.toLocaleString("hu-HU")} fér: {cargo.overflow} ülést
             elfoglal, így legfeljebb {cargo.maxPeople} ember fér el
             {cargo.tooMany ? ` (most ${used}). Érdemes kevesebb embert ültetni ide vagy átpakolni.` : "."}
           </span>
@@ -471,9 +473,14 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
         )}
         {car.bundles.map((b) => (
           <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
-            <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />
+            <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate">{b.name}</span>
+              {b.container && (
+                <span className="truncate text-xs text-muted-foreground" data-testid="container-contents">
+                  {b.contents?.length ? `benne: ${b.contents.join(", ")}` : "üres csomag"}
+                </span>
+              )}
               {b.hint && (
                 <span className={b.warn ? "truncate text-xs text-amber-800 dark:text-amber-400" : "truncate text-xs text-muted-foreground"}>
                   {b.hint}
@@ -507,8 +514,8 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
               items: board.poolBundles.map((b) => ({
                 id: b.bundleId,
                 label: b.name,
-                sub: b.where ?? null,
-                avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
+                sub: [b.container ? `${b.contents?.length ?? 0} tárgy` : null, b.where].filter(Boolean).join(" · ") || null,
+                avatar: <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />,
               })),
             },
             {
@@ -528,11 +535,25 @@ function CarCard({ car, board, attending }: { car: BoardCar; board: Board; atten
             },
             {
               title: "Nincs a listán",
-              items: board.otherBundles.map((b) => ({
-                id: b.bundleId,
-                label: b.name,
-                avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
-              })),
+              items: board.otherBundles
+                .filter((b) => !b.inside?.length)
+                .map((b) => ({
+                  id: b.bundleId,
+                  label: b.name,
+                  sub: b.container ? `${b.contents?.length ?? 0} tárgy` : null,
+                  avatar: <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />,
+                })),
+            },
+            {
+              title: "Csomagban lévő tárgyak (külön)",
+              items: board.otherBundles
+                .filter((b) => b.inside?.length)
+                .map((b) => ({
+                  id: b.bundleId,
+                  label: b.name,
+                  sub: `${b.inside!.join(", ")} csomagban`,
+                  avatar: <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" />,
+                })),
             },
           ]}
           onConfirm={(bundleIds) => run?.({ op: "placeBundles", stepId, eventCarId: car.eventCarId, bundleIds: bundleIds.join(",") })}
@@ -668,7 +689,7 @@ export function MoveBoard({
           ))}
           {board.poolBundles.map((b) => (
             <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
-              <Avatar kind="bundle" name={b.name} pictureId={b.pictureId} size="xs" /> {b.name}
+              <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" /> {b.name}
               <SizeBadge size={b.size} />
               {b.where && <span className="text-xs text-muted-foreground">· {b.where}</span>}
             </Chip>

@@ -30,4 +30,17 @@ describe("cargoInfo", () => {
   it("works with a car without boot room", () => {
     expect(cargoInfo({ seats: 2, trunkSlots: 0 }, ["small"], 2)).toMatchObject({ overflow: 1, maxPeople: 1, tooMany: true });
   });
+
+  it("an extra large takes one and a half seats", () => {
+    expect(cargoInfo(car, ["xlarge"], 5)).toMatchObject({ cargoSeats: 1.5, seatsNeeded: 2, overflow: 0 });
+    // 1.5 + 1.5 = 3 seats in a 2-seat boot → 1 passenger seat
+    expect(cargoInfo(car, ["xlarge", "xlarge"], 5)).toMatchObject({ cargoSeats: 3, overflow: 1, maxPeople: 4, tooMany: true });
+  });
+
+  it("uses half-seat boots", () => {
+    const half = { seats: 5, trunkSlots: 2.5 };
+    expect(cargoInfo(half, ["xlarge", "large"], 5)).toMatchObject({ overflow: 0, tooMany: false });
+    // 2.75 seats of gear in a 2.5 boot: the spill still takes a whole seat
+    expect(cargoInfo(half, ["xlarge", "large", "small"], 5)).toMatchObject({ overflow: 1, maxPeople: 4 });
+  });
 });

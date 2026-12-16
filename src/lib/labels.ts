@@ -100,6 +100,10 @@ export const bundleSizeLabel = {
   small: "Kicsi",
   medium: "Közepes",
   large: "Nagy",
+  xlarge: "Extra nagy",
 } as const;
-export const bundleSizeShort = { small: "S", medium: "M", large: "L" } as const;
+export const bundleSizeShort = { small: "S", medium: "M", large: "L", xlarge: "XL" } as const;
+/** How much of a seat each size takes, for hints. */
+export const bundleSizeSeats = { small: "¼ ülés", medium: "½ ülés", large: "1 ülés", xlarge: "1½ ülés" } as const;
+export const gearKindLabel = { item: "Tárgy", container: "Csomag" } as const;
 export const bundleSizes = Object.keys(bundleSizeLabel) as (keyof typeof bundleSizeLabel)[];

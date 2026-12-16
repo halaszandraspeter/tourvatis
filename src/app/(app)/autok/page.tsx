@@ -30,7 +30,7 @@ export default async function CarsPage() {
                   {car.plate}
                 </span>
               }
-              meta={[owner, car.model, `${car.seats} ülés`, `csomagtartó: ${car.trunkSlots} ülésnyi`].filter(Boolean).join(" · ")}
+              meta={[owner, car.model, `${car.seats} ülés`, `csomagtartó: ${car.trunkSlots.toLocaleString("hu-HU")} ülésnyi`].filter(Boolean).join(" · ")}
             />
           ))}
         </div>

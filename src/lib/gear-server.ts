@@ -4,6 +4,16 @@ import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { eventMoves, loadTime, locFromRow, locToRow, locationAt, sameLoc, type Loc } from "./gear";
 import { carriesGear, computeTimeline, type ComputedStep } from "./timeline";
+import { buildContents } from "./gear-tree";
+
+/** Which items sit in which containers. */
+export async function gearContents() {
+  const rows = await db
+    .select({ containerId: schema.bundleContent.containerId, itemId: schema.bundleContent.itemId })
+    .from(schema.bundleContent)
+    .orderBy(asc(schema.bundleContent.sort));
+  return buildContents(rows);
+}
 
 export async function bundleHomes(): Promise<Map<string, Loc>> {
   const rows = await db.select().from(schema.bundle);
@@ -84,14 +94,17 @@ export async function autoAssignForCar(eventId: string, eventCarId: string) {
   if (!first || first.id !== ec.stepId) return [];
   const seats = await db.select({ personId: schema.eventSeat.personId }).from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, eventCarId));
   const riders = new Set([ec.driverId, ...seats.map((s) => s.personId)].filter(Boolean) as string[]);
-  const [{ locs }, assigned] = await Promise.all([
+  const [{ locs }, assigned, contents] = await Promise.all([
     projectedLocations(eventId),
     db.select({ bundleId: schema.eventBundle.bundleId }).from(schema.eventBundle).where(eq(schema.eventBundle.stepId, ec.stepId)),
+    gearContents(),
   ]);
   const taken = new Set(assigned.map((a) => a.bundleId));
   const add: string[] = [];
   for (const [bundleId, loc] of locs) {
     if (taken.has(bundleId)) continue;
+    // Items inside a container travel with it; only one left in a car on its own is picked up here.
+    if (contents.byItem.has(bundleId) && loc.type !== "car") continue;
     if (sameLoc(loc, { type: "car", carId: ec.carId }) || (loc.type === "person_home" && riders.has(loc.personId))) add.push(bundleId);
   }
   if (add.length) {
@@ -120,12 +133,16 @@ export async function locationNamer() {
 
 /** Current location of the given bundles (now). */
 export async function currentLocations(bundleIds?: string[]) {
-  const [moves, homes] = await Promise.all([allMoves(), bundleHomes()]);
+  const [moves, homes, contents] = await Promise.all([allMoves(), bundleHomes(), gearContents()]);
   const now = new Date();
+  const own = (id: string) => locationAt(id, moves, homes.get(id) ?? { type: "practice_room" }, now);
   const out = new Map<string, Loc>();
-  for (const [id, home] of homes) {
+  for (const [id] of homes) {
     if (bundleIds && !bundleIds.includes(id)) continue;
-    out.set(id, locationAt(id, moves, home, now));
+    // An item inside a container is wherever the container is, unless it was moved on its own.
+    const container = contents.byItem.get(id)?.[0];
+    const movedAlone = moves.some((m) => m.bundleId === id && m.at <= now);
+    out.set(id, container && !movedAlone ? own(container) : own(id));
   }
   return out;
 }

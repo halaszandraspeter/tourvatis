@@ -2,7 +2,7 @@
 
 import { SectionTitle } from "@/components/section-title";
 import { useTransition } from "react";
-import { CheckCircle2, Circle, Package, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, Package, X } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { NativeSelect } from "@/components/form";
 import { SizeBadge } from "@/components/size-badge";
@@ -20,6 +20,8 @@ type Need = {
   carPlate: string | null;
   carColor: AccentKey | null;
   broughtBy: string | null;
+  container?: boolean;
+  contents?: string[];
 };
 
 /** The event's gear list ("what we need"), with where each piece is packed on the way there. */
@@ -29,12 +31,15 @@ export function GearList({
   addable,
   templates,
   hasGearMove,
+  duplicates = [],
 }: {
   eventId: string;
   needs: Need[];
   addable: { id: string; name: string }[];
   templates: { id: string; name: string }[];
   hasGearMove: boolean;
+  /** items the list brings more than once */
+  duplicates?: { name: string; sources: string[] }[];
 }) {
   const [pending, start] = useTransition();
   const run = (fields: Record<string, string>) => {
@@ -63,6 +68,14 @@ export function GearList({
         )}
         {pending && <span className="text-xs text-muted-foreground">Mentés…</span>}
       </div>
+      {duplicates.length > 0 && (
+        <div role="alert" data-testid="need-duplicates" className="mb-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            Többször szerepel: {duplicates.map((d) => `${d.name} (${d.sources.join(" + ")})`).join(", ")}
+          </span>
+        </div>
+      )}
       {!hasGearMove && (
         <p className="mb-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200" data-testid="no-gear-move">
           A menetrendben nincs olyan utazás, ami cuccot visz, ezért nincs hova beosztani. Adj hozzá egy „Utazás” lépést (cucc vagy mindkettő).
@@ -83,8 +96,11 @@ export function GearList({
                 ) : (
                   <Circle className="size-4 shrink-0 text-amber-500" aria-label="Még nincs autóban" />
                 )}
-                <Avatar kind="bundle" name={n.name} pictureId={n.pictureId} size="xs" />
-                <span className="min-w-0 flex-1 truncate">{n.name}</span>
+                <Avatar kind={n.container ? "container" : "bundle"} name={n.name} pictureId={n.pictureId} size="xs" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{n.name}</span>
+                  {n.container && n.contents?.length ? <span className="truncate text-xs text-muted-foreground">benne: {n.contents.join(", ")}</span> : null}
+                </span>
                 <SizeBadge size={n.size} />
                 {n.carPlate && a ? (
                   <span className={cn("rounded px-1.5 font-mono text-xs", a.soft, a.text)}>{n.carPlate}</span>

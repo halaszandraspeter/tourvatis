@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
+import { Avatar } from "@/components/avatar";
+import type { PickGroup } from "@/components/pick-dialog";
+import { gearKindLabel } from "@/lib/labels";
 import { db, schema } from "@/db";
 import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
@@ -8,17 +11,22 @@ import { DateTime24 } from "@/components/datetime24";
 import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { locFromRow } from "@/lib/gear";
-import { currentLocations, locationNamer } from "@/lib/gear-server";
+import { currentLocations, gearContents, locationNamer } from "@/lib/gear-server";
 import { formatDateTime } from "@/lib/time";
 import { deleteBundle, moveBundle } from "../actions";
 import { BundleForm } from "../bundle-form";
+import { ContainerContents, ItemContainers, type GearRef } from "../contents-editor";
 
 export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]">) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const [[bundle], items, moves, cars, people, current, nameLoc] = await Promise.all([
+  const [[bundle], all, contents, moves, cars, people, current, nameLoc] = await Promise.all([
     db.select().from(schema.bundle).where(eq(schema.bundle.id, id)),
-    db.select().from(schema.bundleItem).where(eq(schema.bundleItem.bundleId, id)).orderBy(asc(schema.bundleItem.sort)),
+    db
+      .select({ id: schema.bundle.id, name: schema.bundle.name, kind: schema.bundle.kind, size: schema.bundle.size, pictureId: schema.bundle.pictureId })
+      .from(schema.bundle)
+      .orderBy(asc(schema.bundle.name)),
+    gearContents(),
     db
       .select({ move: schema.bundleMove, by: schema.person.name, eventId: schema.event.id, venue: schema.venue.name })
       .from(schema.bundleMove)
@@ -35,12 +43,59 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
   ]);
   if (!bundle) notFound();
   const now = new Date();
+  const byId = new Map(all.map((b) => [b.id, b]));
+  const ref = (bid: string, sub?: string | null): GearRef => {
+    const b = byId.get(bid)!;
+    return { id: bid, name: b.name, pictureId: b.pictureId, size: b.size, sub };
+  };
+  const containersOf = (bid: string) => (contents.byItem.get(bid) ?? []).filter((c) => byId.has(c));
+  const isContainer = bundle.kind === "container";
+  const inside = isContainer ? (contents.byContainer.get(id) ?? []).filter((i) => byId.has(i)) : [];
+  const insideSet = new Set(inside);
+  const containerNames = (bid: string, except?: string) =>
+    containersOf(bid).filter((c) => c !== except).map((c) => byId.get(c)!.name).join(", ");
+  const pick = (b: { id: string; name: string; pictureId: string | null }, kind: "bundle" | "container", sub?: string | null) => ({
+    id: b.id,
+    label: b.name,
+    sub: sub || null,
+    avatar: <Avatar kind={kind} name={b.name} pictureId={b.pictureId} size="xs" />,
+  });
+  // Container page: items not in it yet, loose ones first.
+  const freeItems = all.filter((b) => b.kind === "item" && !insideSet.has(b.id));
+  const itemCandidates: PickGroup[] = [
+    { title: "Különálló tárgyak", items: freeItems.filter((b) => !containersOf(b.id).length).map((b) => pick(b, "bundle")) },
+    { title: "Már másik csomagban", items: freeItems.filter((b) => containersOf(b.id).length).map((b) => pick(b, "bundle", containerNames(b.id))) },
+  ];
+  // Item page: containers it isn't in yet.
+  const myContainers = isContainer ? [] : containersOf(id);
+  const containerCandidates: PickGroup[] = [
+    { title: "Csomagok", items: all.filter((b) => b.kind === "container" && !myContainers.includes(b.id)).map((b) => pick(b, "container")) },
+  ];
   return (
     <div className="max-w-xl">
       <PageHeader title={bundle.name} back="/cuccok" />
+      <p className="-mt-2 mb-4 text-sm text-muted-foreground">
+        {gearKindLabel[bundle.kind]}
+        {!isContainer && myContainers.length > 0 && ` · csomagban: ${containerNames(id)}`}
+      </p>
+
+      <section id="tartalom" className="mb-6 rounded-xl border p-4">
+        <h2 className="mb-3 text-sm font-medium">{isContainer ? `Tartalma (${inside.length})` : "Csomagokban"}</h2>
+        {isContainer ? (
+          <ContainerContents
+            containerId={id}
+            contents={inside.map((i) => ref(i, containerNames(i, id) ? `ebben is: ${containerNames(i, id)}` : null))}
+            candidates={itemCandidates}
+          />
+        ) : (
+          <ItemContainers itemId={id} containers={myContainers.map((c) => ref(c))} candidates={containerCandidates} />
+        )}
+      </section>
 
       <section className="mb-6 rounded-xl border p-4">
-        <div className="text-sm text-muted-foreground">Most itt van</div>
+        <div className="text-sm text-muted-foreground">
+          Most itt van{!isContainer && myContainers.length > 0 && " (a csomagjával együtt, hacsak külön nem vitték)"}
+        </div>
         <div className="mb-3 text-lg font-medium" data-testid="current-location">
           {nameLoc(current.get(id) ?? null)}
         </div>
@@ -86,7 +141,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
         )}
       </section>
 
-      <BundleForm bundle={bundle} items={items} />
+      <BundleForm bundle={bundle} />
       <Separator className="my-6" />
       <DeleteForm action={deleteBundle} id={bundle.id} confirmText={`Biztosan törlöd: ${bundle.name}?`} />
     </div>

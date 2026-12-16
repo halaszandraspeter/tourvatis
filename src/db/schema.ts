@@ -35,7 +35,9 @@ export const seatStop = pgEnum("seat_stop", ["none", "home", "enroute"]);
 export const locationType = pgEnum("location_type", ["practice_room", "car", "person_home"]);
 export const moveSource = pgEnum("move_source", ["event", "manual"]);
 /** How much room a bundle takes: a seat holds 1 large, 2 medium or 4 small. */
-export const bundleSize = pgEnum("bundle_size", ["small", "medium", "large"]);
+export const bundleSize = pgEnum("bundle_size", ["small", "medium", "large", "xlarge"]);
+/** item: one thing (a guitar, a cable box); container: a case or bag that holds items. */
+export const gearKind = pgEnum("gear_kind", ["item", "container"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -86,8 +88,8 @@ export const car = pgTable("car", {
   plate: text().notNull(),
   model: text(),
   seats: integer().notNull().default(5),
-  /** Room in the boot, counted in seats (people can't sit there). */
-  trunkSlots: integer("trunk_slots").notNull().default(2),
+  /** Room in the boot, counted in seats (people can't sit there); halves allowed, e.g. 2.5. */
+  trunkSlots: doublePrecision("trunk_slots").notNull().default(2),
   /** Palette key for telling cars apart on screen; null = automatic. */
   color: text(),
   pictureId: pictureId(),
@@ -98,6 +100,7 @@ export const car = pgTable("car", {
 export const bundle = pgTable("bundle", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
+  kind: gearKind().notNull().default("item"),
   home: bundleHome().notNull().default("practice_room"),
   /** Set when home = person_home. */
   homePersonId: uuid("home_person_id").references(() => person.id, { onDelete: "set null" }),
@@ -107,14 +110,24 @@ export const bundle = pgTable("bundle", {
   ...timestamps,
 });
 
-export const bundleItem = pgTable("bundle_item", {
-  id: uuid().primaryKey().defaultRandom(),
-  bundleId: uuid("bundle_id")
-    .notNull()
-    .references(() => bundle.id, { onDelete: "cascade" }),
-  name: text().notNull(),
-  sort: integer().notNull().default(0),
-});
+/**
+ * What a container holds. An item may sit in more than one container (e.g. a spare cable in two
+ * cases); gear templates warn when that makes something appear twice.
+ */
+export const bundleContent = pgTable(
+  "bundle_content",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    containerId: uuid("container_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+    sort: integer().notNull().default(0),
+  },
+  (t) => [uniqueIndex("bundle_content_idx").on(t.containerId, t.itemId)],
+);
 
 export const venue = pgTable("venue", {
   id: uuid().primaryKey().defaultRandom(),
@@ -425,7 +438,6 @@ export const changeLog = pgTable("change_log", {
 export type Person = typeof person.$inferSelect;
 export type Car = typeof car.$inferSelect;
 export type Bundle = typeof bundle.$inferSelect;
-export type BundleItem = typeof bundleItem.$inferSelect;
 export type Venue = typeof venue.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
 export type Template = typeof template.$inferSelect;
@@ -442,5 +454,6 @@ export type SeatStop = (typeof seatStop.enumValues)[number];
 export type StepKind = (typeof stepKind.enumValues)[number];
 export type EndMode = (typeof endMode.enumValues)[number];
 export type BundleSize = (typeof bundleSize.enumValues)[number];
+export type GearKind = (typeof gearKind.enumValues)[number];
 export type GearTemplate = typeof gearTemplate.$inferSelect;
 export type StartMode = (typeof startMode.enumValues)[number];

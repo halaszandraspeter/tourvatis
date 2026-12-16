@@ -2,24 +2,25 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, max } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { optText, parseForm, reqText } from "@/lib/form-data";
+import { isUuid, optText, parseForm, reqText } from "@/lib/form-data";
 import { getMe, logChange, requireAuth } from "@/lib/session";
 import { parseLocalDateTime } from "@/lib/time";
 import { locToRow, type Loc } from "@/lib/gear";
 import { locationNamer } from "@/lib/gear-server";
 import { savePictureFromForm } from "@/lib/pictures";
 import { bundleSizes } from "@/lib/labels";
+import { gearKind } from "@/db/schema";
 
 const BundleForm = z.object({
   id: z.string().optional(),
   name: reqText("Név kötelező"),
   /** "practice_room" or "person:<uuid>" */
   home: z.string().regex(/^(practice_room|person:[0-9a-f-]{36})$/, "Válassz helyet"),
-  items: z.string().catch(""),
+  kind: z.enum(gearKind.enumValues).catch("item"),
   size: z.enum(bundleSizes).nullable().catch(null),
   notes: optText,
 });
@@ -28,7 +29,7 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
   await requireAuth();
   const parsed = parseForm(BundleForm, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { id, name, home, items, notes, size } = parsed.data;
+  const { id, name, home, kind, notes, size } = parsed.data;
   const current = id ? (await db.select({ pictureId: schema.bundle.pictureId }).from(schema.bundle).where(eq(schema.bundle.id, id)))[0]?.pictureId : null;
   let pictureId: string | null | undefined;
   try {
@@ -38,35 +39,28 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
   }
   const values = {
     name,
+    kind,
     notes,
     size,
     ...(pictureId !== undefined ? { pictureId } : {}),
     home: home === "practice_room" ? ("practice_room" as const) : ("person_home" as const),
     homePersonId: home.startsWith("person:") ? home.slice("person:".length) : null,
   };
-  const itemNames = items
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  // neon-http has no interactive transactions; these writes are idempotent enough for a band app.
+  const what = kind === "container" ? "Csomag" : "Tárgy";
   let bundleId = id;
   if (bundleId) {
     await db.update(schema.bundle).set(values).where(eq(schema.bundle.id, bundleId));
-    await db.delete(schema.bundleItem).where(eq(schema.bundleItem.bundleId, bundleId));
-    await logChange("bundle", bundleId, `Cucc módosítva: ${name}`);
+    // A container turned into an item can't hold anything any more.
+    if (kind === "item") await db.delete(schema.bundleContent).where(eq(schema.bundleContent.containerId, bundleId));
+    await logChange("bundle", bundleId, `${what} módosítva: ${name}`);
   } else {
     const [b] = await db.insert(schema.bundle).values(values).returning({ id: schema.bundle.id });
     bundleId = b.id;
-    await logChange("bundle", bundleId, `Új cucc: ${name}`);
-  }
-  if (itemNames.length) {
-    await db
-      .insert(schema.bundleItem)
-      .values(itemNames.map((n, i) => ({ bundleId: bundleId!, name: n, sort: i })));
+    await logChange("bundle", bundleId, `Új ${what.toLowerCase()}: ${name}`);
   }
   revalidatePath("/cuccok");
-  redirect("/cuccok");
+  // A new container opens straight away so its contents can be filled in.
+  redirect(!id && kind === "container" ? `/cuccok/${bundleId}#tartalom` : "/cuccok");
 }
 
 export async function deleteBundle(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -117,4 +111,72 @@ export async function moveBundle(_prev: ActionResult, fd: FormData): Promise<Act
   revalidatePath(`/cuccok/${bundleId}`);
   revalidatePath("/cuccok");
   return { ok: true };
+}
+
+async function containerOf(id: string) {
+  if (!isUuid(id)) return null;
+  const [c] = await db.select().from(schema.bundle).where(eq(schema.bundle.id, id));
+  return c?.kind === "container" ? c : null;
+}
+
+function revalidateGear(...ids: string[]) {
+  revalidatePath("/cuccok");
+  for (const id of ids) revalidatePath(`/cuccok/${id}`);
+}
+
+/** Put existing items into a container. */
+export async function addToContainer(containerId: string, itemIds: string[]) {
+  await requireAuth();
+  const c = await containerOf(containerId);
+  const ids = [...new Set(itemIds.filter(isUuid))].filter((i) => i !== containerId);
+  if (!c || !ids.length) return;
+  const items = await db
+    .select({ id: schema.bundle.id, name: schema.bundle.name })
+    .from(schema.bundle)
+    .where(and(inArray(schema.bundle.id, ids), eq(schema.bundle.kind, "item")));
+  if (!items.length) return;
+  const [{ last }] = await db.select({ last: max(schema.bundleContent.sort) }).from(schema.bundleContent).where(eq(schema.bundleContent.containerId, containerId));
+  await db
+    .insert(schema.bundleContent)
+    .values(items.map((it, i) => ({ containerId, itemId: it.id, sort: (last ?? -1) + 1 + i })))
+    .onConflictDoNothing();
+  await logChange("bundle", containerId, `${c.name}: bele ${items.map((i) => i.name).join(", ")}`);
+  revalidateGear(containerId, ...items.map((i) => i.id));
+}
+
+/** Create a new item right inside a container (it lives where the container lives). */
+export async function createItemInContainer(containerId: string, name: string) {
+  await requireAuth();
+  const c = await containerOf(containerId);
+  const clean = name.trim();
+  if (!c || !clean) return;
+  const [it] = await db
+    .insert(schema.bundle)
+    .values({ name: clean, kind: "item", home: c.home, homePersonId: c.homePersonId })
+    .returning({ id: schema.bundle.id });
+  const [{ last }] = await db.select({ last: max(schema.bundleContent.sort) }).from(schema.bundleContent).where(eq(schema.bundleContent.containerId, containerId));
+  await db.insert(schema.bundleContent).values({ containerId, itemId: it.id, sort: (last ?? -1) + 1 });
+  await logChange("bundle", it.id, `Új tárgy: ${clean} (${c.name})`);
+  revalidateGear(containerId);
+}
+
+/** Take an item out of a container (the item itself stays). */
+export async function removeFromContainer(containerId: string, itemId: string) {
+  await requireAuth();
+  if (!isUuid(containerId) || !isUuid(itemId)) return;
+  const [[c], [it]] = await Promise.all([
+    db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, containerId)),
+    db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, itemId)),
+  ]);
+  await db
+    .delete(schema.bundleContent)
+    .where(and(eq(schema.bundleContent.containerId, containerId), eq(schema.bundleContent.itemId, itemId)));
+  if (c && it) await logChange("bundle", containerId, `${c.name}: kivéve ${it.name}`);
+  revalidateGear(containerId, itemId);
+}
+
+/** Put one item into several containers (from the item's page). */
+export async function addItemToContainers(itemId: string, containerIds: string[]) {
+  await requireAuth();
+  for (const c of [...new Set(containerIds)]) await addToContainer(c, [itemId]);
 }

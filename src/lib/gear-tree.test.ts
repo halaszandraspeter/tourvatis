@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { buildContents, duplicateItems, insideAny } from "./gear-tree";
+
+const contents = buildContents([
+  { containerId: "drumcase", itemId: "pedal" },
+  { containerId: "drumcase", itemId: "cable" },
+  { containerId: "cablebag", itemId: "cable" },
+]);
+
+describe("gear tree", () => {
+  it("maps both ways", () => {
+    expect(contents.byContainer.get("drumcase")).toEqual(["pedal", "cable"]);
+    expect(contents.byItem.get("cable")).toEqual(["drumcase", "cablebag"]);
+  });
+
+  it("finds an item in two picked containers", () => {
+    expect(duplicateItems(["drumcase", "cablebag"], contents)).toEqual([{ itemId: "cable", sources: ["drumcase", "cablebag"] }]);
+  });
+
+  it("finds an item picked on its own and inside a picked container", () => {
+    expect(duplicateItems(["pedal", "drumcase"], contents)).toEqual([{ itemId: "pedal", sources: ["pedal", "drumcase"] }]);
+  });
+
+  it("is quiet when nothing repeats", () => {
+    expect(duplicateItems(["drumcase", "guitar"], contents)).toEqual([]);
+    expect(duplicateItems(["cablebag", "pedal"], contents)).toEqual([]);
+  });
+
+  it("knows when an item travels inside a container", () => {
+    expect(insideAny("cable", new Set(["cablebag"]), contents)).toBe(true);
+    expect(insideAny("pedal", new Set(["cablebag"]), contents)).toBe(false);
+  });
+});

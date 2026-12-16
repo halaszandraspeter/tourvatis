@@ -1,4 +1,4 @@
-import { Car, Package } from "lucide-react";
+import { Briefcase, Car, Package } from "lucide-react";
 import { accent, type AccentKey, ACCENTS } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,8 @@ export function Avatar({
 }: {
   pictureId?: string | null;
   name: string;
-  kind?: "person" | "car" | "bundle";
+  /** bundle: a single item of gear; container: a case or bag holding items */
+  kind?: "person" | "car" | "bundle" | "container";
   /** colour seed (defaults to the name) */
   seed?: string;
   color?: AccentKey | string | null;
@@ -38,10 +39,10 @@ export function Avatar({
     // eslint-disable-next-line @next/next/no-img-element -- small authenticated images, served from our own route
     return <img src={`/kep/${pictureId}`} alt="" loading="lazy" className={cn(base, "object-cover")} />;
   }
-  const a = color && color in ACCENTS ? ACCENTS[color as AccentKey] : kind === "bundle" ? ACCENTS.amber : accent(seed ?? name);
+  const a = color && color in ACCENTS ? ACCENTS[color as AccentKey] : kind === "bundle" || kind === "container" ? ACCENTS.amber : accent(seed ?? name);
   return (
     <span className={cn(base, a.soft, a.text, "border", a.border)} aria-hidden>
-      {kind === "person" ? initials(name) : kind === "car" ? <Car className={ICON[size]} /> : <Package className={ICON[size]} />}
+      {kind === "person" ? initials(name) : kind === "car" ? <Car className={ICON[size]} /> : kind === "container" ? <Briefcase className={ICON[size]} /> : <Package className={ICON[size]} />}
     </span>
   );
 }
