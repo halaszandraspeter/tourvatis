@@ -38,11 +38,12 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls="me-menu"
-        className="flex flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 hover:bg-muted"
+        className="relative flex items-center justify-center rounded-full"
         data-testid="me"
       >
         <Avatar name={me.name} seed={me.id} pictureId={me.pictureId} color={me.color} size="md" className={cn(open && "ring-2 ring-primary ring-offset-2 ring-offset-background")} />
-        <span className="max-w-20 truncate text-xs font-medium">{me.name}</span>
+        {/* Hangs below the picture, so the picture itself stays centred in the header. */}
+        <span className="absolute top-full left-1/2 mt-0.5 max-w-20 -translate-x-1/2 truncate text-xs font-medium whitespace-nowrap">{me.name}</span>
       </button>
       {/* Rendered on <body>: the header's blur would otherwise trap a fixed overlay inside it. */}
       {open && createPortal(<div className="fixed inset-0 top-20 z-20 bg-black/40" onClick={() => setOpen(false)} aria-hidden data-testid="me-backdrop" />, document.body)}
@@ -51,7 +52,7 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         data-testid="me-menu"
         aria-hidden={!open}
         className={cn(
-          "absolute top-full right-0 z-40 mt-2 flex flex-col items-end gap-2.5 transition-all duration-200",
+          "absolute top-full right-0 z-40 mt-7 flex flex-col items-end gap-2.5 transition-all duration-200",
           open ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-4 opacity-0",
         )}
       >
