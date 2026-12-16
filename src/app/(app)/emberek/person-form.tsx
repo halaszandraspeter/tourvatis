@@ -15,7 +15,7 @@ export function PersonForm({ person, footer}: { footer?: React.ReactNode; person
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={person?.name} required />
       </Field>
-      <PictureInput pictureId={person?.pictureId} />
+      <PictureInput pictureId={person?.pictureId} round />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Szerep" htmlFor="role" hint="Csak tagoknak lehet autója, és ők jelennek meg a „Ki vagy?” listában.">
           <NativeSelect id="role" name="role" defaultValue={person?.role ?? "member"}>

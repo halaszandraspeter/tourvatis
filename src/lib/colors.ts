@@ -12,22 +12,24 @@ export type Accent = {
   border: string;
   /** readable text in that hue (AA on its soft background) */
   text: string;
+  /** strong outline (people's avatars), visible on photos too */
+  ring: string;
 };
 
 export const ACCENTS = {
-  red: { dot: "bg-red-500", soft: "bg-red-50 dark:bg-red-950/40", border: "border-red-300 dark:border-red-800", text: "text-red-800 dark:text-red-300" },
-  orange: { dot: "bg-orange-500", soft: "bg-orange-50 dark:bg-orange-950/40", border: "border-orange-300 dark:border-orange-800", text: "text-orange-800 dark:text-orange-300" },
-  amber: { dot: "bg-amber-500", soft: "bg-amber-50 dark:bg-amber-950/40", border: "border-amber-300 dark:border-amber-800", text: "text-amber-800 dark:text-amber-300" },
-  lime: { dot: "bg-lime-500", soft: "bg-lime-50 dark:bg-lime-950/40", border: "border-lime-300 dark:border-lime-800", text: "text-lime-800 dark:text-lime-300" },
-  emerald: { dot: "bg-emerald-500", soft: "bg-emerald-50 dark:bg-emerald-950/40", border: "border-emerald-300 dark:border-emerald-800", text: "text-emerald-800 dark:text-emerald-300" },
-  teal: { dot: "bg-teal-500", soft: "bg-teal-50 dark:bg-teal-950/40", border: "border-teal-300 dark:border-teal-800", text: "text-teal-800 dark:text-teal-300" },
-  sky: { dot: "bg-sky-500", soft: "bg-sky-50 dark:bg-sky-950/40", border: "border-sky-300 dark:border-sky-800", text: "text-sky-800 dark:text-sky-300" },
-  blue: { dot: "bg-blue-500", soft: "bg-blue-50 dark:bg-blue-950/40", border: "border-blue-300 dark:border-blue-800", text: "text-blue-800 dark:text-blue-300" },
-  indigo: { dot: "bg-indigo-500", soft: "bg-indigo-50 dark:bg-indigo-950/40", border: "border-indigo-300 dark:border-indigo-800", text: "text-indigo-800 dark:text-indigo-300" },
-  violet: { dot: "bg-violet-500", soft: "bg-violet-50 dark:bg-violet-950/40", border: "border-violet-300 dark:border-violet-800", text: "text-violet-800 dark:text-violet-300" },
-  fuchsia: { dot: "bg-fuchsia-500", soft: "bg-fuchsia-50 dark:bg-fuchsia-950/40", border: "border-fuchsia-300 dark:border-fuchsia-800", text: "text-fuchsia-800 dark:text-fuchsia-300" },
-  rose: { dot: "bg-rose-500", soft: "bg-rose-50 dark:bg-rose-950/40", border: "border-rose-300 dark:border-rose-800", text: "text-rose-800 dark:text-rose-300" },
-  slate: { dot: "bg-slate-500", soft: "bg-slate-100 dark:bg-slate-800/50", border: "border-slate-300 dark:border-slate-700", text: "text-slate-700 dark:text-slate-300" },
+  red: { dot: "bg-red-500", soft: "bg-red-50 dark:bg-red-950/40", border: "border-red-300 dark:border-red-800", text: "text-red-800 dark:text-red-300" , ring: "border-red-500" },
+  orange: { dot: "bg-orange-500", soft: "bg-orange-50 dark:bg-orange-950/40", border: "border-orange-300 dark:border-orange-800", text: "text-orange-800 dark:text-orange-300" , ring: "border-orange-500" },
+  amber: { dot: "bg-amber-500", soft: "bg-amber-50 dark:bg-amber-950/40", border: "border-amber-300 dark:border-amber-800", text: "text-amber-800 dark:text-amber-300" , ring: "border-amber-500" },
+  lime: { dot: "bg-lime-500", soft: "bg-lime-50 dark:bg-lime-950/40", border: "border-lime-300 dark:border-lime-800", text: "text-lime-800 dark:text-lime-300" , ring: "border-lime-500" },
+  emerald: { dot: "bg-emerald-500", soft: "bg-emerald-50 dark:bg-emerald-950/40", border: "border-emerald-300 dark:border-emerald-800", text: "text-emerald-800 dark:text-emerald-300" , ring: "border-emerald-500" },
+  teal: { dot: "bg-teal-500", soft: "bg-teal-50 dark:bg-teal-950/40", border: "border-teal-300 dark:border-teal-800", text: "text-teal-800 dark:text-teal-300" , ring: "border-teal-500" },
+  sky: { dot: "bg-sky-500", soft: "bg-sky-50 dark:bg-sky-950/40", border: "border-sky-300 dark:border-sky-800", text: "text-sky-800 dark:text-sky-300" , ring: "border-sky-500" },
+  blue: { dot: "bg-blue-500", soft: "bg-blue-50 dark:bg-blue-950/40", border: "border-blue-300 dark:border-blue-800", text: "text-blue-800 dark:text-blue-300" , ring: "border-blue-500" },
+  indigo: { dot: "bg-indigo-500", soft: "bg-indigo-50 dark:bg-indigo-950/40", border: "border-indigo-300 dark:border-indigo-800", text: "text-indigo-800 dark:text-indigo-300" , ring: "border-indigo-500" },
+  violet: { dot: "bg-violet-500", soft: "bg-violet-50 dark:bg-violet-950/40", border: "border-violet-300 dark:border-violet-800", text: "text-violet-800 dark:text-violet-300" , ring: "border-violet-500" },
+  fuchsia: { dot: "bg-fuchsia-500", soft: "bg-fuchsia-50 dark:bg-fuchsia-950/40", border: "border-fuchsia-300 dark:border-fuchsia-800", text: "text-fuchsia-800 dark:text-fuchsia-300" , ring: "border-fuchsia-500" },
+  rose: { dot: "bg-rose-500", soft: "bg-rose-50 dark:bg-rose-950/40", border: "border-rose-300 dark:border-rose-800", text: "text-rose-800 dark:text-rose-300" , ring: "border-rose-500" },
+  slate: { dot: "bg-slate-500", soft: "bg-slate-100 dark:bg-slate-800/50", border: "border-slate-300 dark:border-slate-700", text: "text-slate-700 dark:text-slate-300" , ring: "border-slate-500" },
 } satisfies Record<string, Accent>;
 
 export type AccentKey = keyof typeof ACCENTS;

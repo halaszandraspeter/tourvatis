@@ -3,8 +3,12 @@
 import { useRef, useState } from "react";
 import { Crop, ImagePlus, Trash2, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { DialogFrame } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
+
+/** Square icon buttons that grow with the row (size-auto lets the grid decide). */
+const BTN = "aspect-square h-auto w-full rounded-xl [&_svg]:size-6";
 
 /** Saved pictures are square, this many pixels a side (small uploads, sharp on phones). */
 const OUT = 512;
@@ -51,7 +55,16 @@ async function render(img: Img, v: View, frame: number): Promise<string> {
  * (drag) and zoom (pinch, wheel or slider) it inside a square. Posts `picture` (data URL of the
  * cropped image) or `pictureRemove=1`; the server action stores it with savePictureFromForm().
  */
-export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pictureId?: string | null; label?: string }) {
+export function PictureInput({
+  pictureId,
+  label = "Kép (opcionális)",
+  round,
+}: {
+  pictureId?: string | null;
+  label?: string;
+  /** people: shown as a circle everywhere, so preview and crop frame are round too */
+  round?: boolean;
+}) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [data, setData] = useState("");
   const [removed, setRemoved] = useState(false);
@@ -108,25 +121,30 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-center gap-3">
+      {/* Picture + three buttons fill the row: the picture takes two shares, each button one. */}
+      <div className="grid w-full grid-cols-[2fr_1fr_1fr_1fr] items-center gap-2">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed bg-muted/40 text-muted-foreground hover:bg-muted"
+          className={cn(
+            "flex aspect-square w-full items-center justify-center overflow-hidden border-2 border-dashed bg-muted/40 text-muted-foreground hover:bg-muted",
+            round ? "rounded-full" : "rounded-xl",
+          )}
+          data-testid="picture-preview"
           aria-label={preview ? "Kép cseréje" : "Kép hozzáadása"}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- local preview / own route */}
           {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-10" />}
         </button>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="icon-lg" className="size-14 [&_svg]:size-6" onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
+        <>
+          <Button type="button" variant="outline" size="icon-lg" className={BTN} onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
             <ImagePlus />
           </Button>
           <Button
             type="button"
             variant="outline"
             size="icon-lg"
-            className="size-14 [&_svg]:size-6"
+            className={BTN}
             disabled={!preview}
             aria-label="Kivágás igazítása"
             title="Kivágás igazítása"
@@ -148,7 +166,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
             type="button"
             variant="outline"
             size="icon-lg"
-            className="size-14 text-destructive hover:text-destructive [&_svg]:size-6"
+            className={cn(BTN, "text-destructive hover:text-destructive")}
             disabled={!preview}
             aria-label="Eltávolítás"
             title="Eltávolítás"
@@ -162,7 +180,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
           >
             <Trash2 />
           </Button>
-        </div>
+        </>
       </div>
       <input
         ref={fileRef}
@@ -185,7 +203,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
           <div
             ref={frameRef}
             data-testid="crop-frame"
-            className="relative aspect-square w-full max-w-72 touch-none overflow-hidden rounded-xl bg-muted select-none"
+            className={cn("relative aspect-square w-full max-w-72 touch-none overflow-hidden bg-muted select-none", round ? "rounded-full" : "rounded-xl")}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -231,7 +249,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
                 style={{ width: img.w * base, height: img.h * base, transform: `translate(${view.x}px, ${view.y}px)` }}
               />
             )}
-            <span className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-white/70 ring-inset" aria-hidden />
+            <span className={cn("pointer-events-none absolute inset-0 ring-2 ring-white/70 ring-inset", round ? "rounded-full" : "rounded-xl")} aria-hidden />
           </div>
           <label className="flex w-full max-w-72 items-center gap-3">
             <ZoomIn className="size-4 shrink-0 text-muted-foreground" aria-hidden />

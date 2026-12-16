@@ -35,13 +35,15 @@ export function Avatar({
   className?: string;
 }) {
   const base = cn("inline-flex shrink-0 items-center justify-center overflow-hidden font-semibold", kind === "person" ? "rounded-full" : "rounded-md", SIZES[size], className);
+  const a = color && color in ACCENTS ? ACCENTS[color as AccentKey] : kind === "bundle" || kind === "container" ? ACCENTS.amber : accent(seed ?? name);
+  // People keep their colour as an outline, with or without a photo.
+  const outline = kind === "person" ? cn("border-2", a.ring) : cn("border", a.border);
   if (pictureId) {
     // eslint-disable-next-line @next/next/no-img-element -- small authenticated images, served from our own route
-    return <img src={`/kep/${pictureId}`} alt="" loading="lazy" className={cn(base, "object-cover")} />;
+    return <img src={`/kep/${pictureId}`} alt="" loading="lazy" className={cn(base, "object-cover", kind === "person" && outline)} />;
   }
-  const a = color && color in ACCENTS ? ACCENTS[color as AccentKey] : kind === "bundle" || kind === "container" ? ACCENTS.amber : accent(seed ?? name);
   return (
-    <span className={cn(base, a.soft, a.text, "border", a.border)} aria-hidden>
+    <span className={cn(base, a.soft, a.text, outline)} aria-hidden>
       {kind === "person" ? initials(name) : kind === "car" ? <Car className={ICON[size]} /> : kind === "container" ? <Briefcase className={ICON[size]} /> : <Package className={ICON[size]} />}
     </span>
   );
