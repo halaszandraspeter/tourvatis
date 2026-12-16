@@ -62,7 +62,7 @@ export function ContainerContents({
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-2">
         <PickDialog
           label="tárgyak"
           title="Mi kerüljön bele?"
@@ -71,7 +71,7 @@ export function ContainerContents({
           onConfirm={(ids) => start(() => addToContainer(containerId, ids))}
         />
         <form
-          className="flex min-w-48 flex-1 items-center gap-1.5"
+          className="flex w-full items-center gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             create();

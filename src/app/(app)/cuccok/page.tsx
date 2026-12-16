@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { currentLocations, gearContents, locationNamer } from "@/lib/gear-server";
 import type { Loc } from "@/lib/gear";
 import { cn } from "@/lib/utils";
+import { FilterBar } from "./filter-bar";
 
 /** ?hol= practice_room | car | person:<id> */
 const matches = (loc: Loc | undefined, hol: string | undefined) =>
@@ -19,28 +20,9 @@ const matches = (loc: Loc | undefined, hol: string | undefined) =>
 
 type Tipus = "container" | "item" | undefined;
 
-function Chips({ items, active }: { items: { value: string | undefined; label: string; n: number; href: string }[]; active: string | undefined }) {
-  return (
-    <>
-      {items.map((f) => (
-        <Link
-          key={f.label}
-          href={f.href}
-          className={cn(
-            "rounded-full border px-3 py-1 text-sm",
-            active === f.value ? "border-amber-600 bg-amber-600 text-white" : "hover:bg-amber-50 dark:hover:bg-amber-950/40",
-            f.n === 0 && active !== f.value && "text-muted-foreground",
-          )}
-        >
-          {f.label} <span className="tabular-nums opacity-70">{f.n}</span>
-        </Link>
-      ))}
-    </>
-  );
-}
-
 export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">) {
-  const { hol: rawHol, tipus: rawTipus } = await searchParams;
+  const { hol: rawHol, tipus: rawTipus, q: rawQ } = await searchParams;
+  const q = typeof rawQ === "string" ? rawQ.trim().toLocaleLowerCase("hu") : "";
   const hol = typeof rawHol === "string" ? rawHol : undefined;
   const tipus: Tipus = rawTipus === "container" || rawTipus === "item" ? rawTipus : undefined;
   const [rows, contents, current, nameLoc, members] = await Promise.all([
@@ -63,28 +45,28 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
   const isLoose = (id: string) => containerNames(id).length === 0;
 
   // Without a type filter items sit under their container; with "Tárgyak" every item is listed.
-  const ofType = rows.filter((r) => (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)));
+  // Search finds items inside containers too: their container is listed with them.
+  const hit = (id: string) => !q || (byId.get(id)?.name.toLocaleLowerCase("hu").includes(q) ?? false);
+  const found = (id: string) => hit(id) || (!tipus && (contents.byContainer.get(id) ?? []).some(hit));
+  const ofType = rows.filter(
+    (r) => (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)) && found(r.bundle.id),
+  );
   const shown = ofType.filter((r) => matches(current.get(r.bundle.id), hol));
-  const href = (t: Tipus, h: string | undefined) => {
-    const q = new URLSearchParams();
-    if (t) q.set("tipus", t);
-    if (h) q.set("hol", h);
-    return q.size ? `/cuccok?${q}` : "/cuccok";
-  };
-  // Counted in the same units as the list shows: "Mind" counts containers and loose items.
   const nType = (t: Tipus) =>
-    rows.filter((r) => (t ? r.bundle.kind === t : r.bundle.kind === "container" || isLoose(r.bundle.id)) && matches(current.get(r.bundle.id), hol)).length;
+    rows.filter(
+      (r) => (t ? r.bundle.kind === t : r.bundle.kind === "container" || isLoose(r.bundle.id)) && matches(current.get(r.bundle.id), hol) && hit(r.bundle.id),
+    ).length;
   const nHol = (h: string | undefined) => ofType.filter((r) => matches(current.get(r.bundle.id), h)).length;
-  const typeChips = [
-    { value: undefined, label: "Mind", n: nType(undefined), href: href(undefined, hol) },
-    { value: "container", label: "Csomagok", n: nType("container"), href: href("container", hol) },
-    { value: "item", label: "Tárgyak", n: nType("item"), href: href("item", hol) },
+  const types = [
+    { value: "", label: "Mind", n: nType(undefined) },
+    { value: "container", label: "Csomagok", n: nType("container") },
+    { value: "item", label: "Tárgyak", n: nType("item") },
   ];
-  const holChips = [
-    { value: undefined, label: "Bárhol", n: nHol(undefined), href: href(tipus, undefined) },
-    { value: "practice_room", label: "Próbaterem", n: nHol("practice_room"), href: href(tipus, "practice_room") },
-    { value: "car", label: "Autókban", n: nHol("car"), href: href(tipus, "car") },
-    ...members.map((m) => ({ value: `person:${m.id}`, label: `${m.name} otthon`, n: nHol(`person:${m.id}`), href: href(tipus, `person:${m.id}`) })),
+  const places = [
+    { value: "", label: "Bárhol", n: nHol(undefined) },
+    { value: "practice_room", label: "Próbaterem", n: nHol("practice_room") },
+    { value: "car", label: "Autókban", n: nHol("car") },
+    ...members.map((m) => ({ value: `person:${m.id}`, label: `${m.name} otthon`, n: nHol(`person:${m.id}`) })),
   ];
 
   return (
@@ -97,16 +79,7 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
           <Briefcase /> Csomag
         </Link>
       </PageHeader>
-      {rows.length > 0 && (
-        <div className="mb-3 flex flex-col gap-2">
-          <nav className="flex flex-wrap gap-1.5" aria-label="Szűrés típus szerint">
-            <Chips items={typeChips} active={tipus} />
-          </nav>
-          <nav className="flex flex-wrap gap-1.5" aria-label="Szűrés hely szerint">
-            <Chips items={holChips} active={hol} />
-          </nav>
-        </div>
-      )}
+      {rows.length > 0 && <FilterBar types={types} places={places} total={shown.length} />}
       {rows.length === 0 ? (
         <EmptyState>
           Még nincs cucc. Vegyél fel tárgyakat (gitár, lábgép), és csomagokat (tok, láda), amikbe a tárgyak kerülnek.

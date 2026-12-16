@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -22,8 +22,13 @@ export function ActionForm({
   submitLabel?: string;
 }) {
   const [state, formAction] = useActionState(action, undefined);
+  const form = useRef<HTMLFormElement>(null);
+  // Tell a surrounding <Modal> that the save went through, so it can close.
+  useEffect(() => {
+    if (state?.ok) form.current?.dispatchEvent(new CustomEvent("action-ok", { bubbles: true }));
+  }, [state]);
   return (
-    <form action={formAction} className={cn("flex flex-col gap-4", className)}>
+    <form ref={form} action={formAction} className={cn("flex flex-col gap-4", className)}>
       {children}
       {state?.error && (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">

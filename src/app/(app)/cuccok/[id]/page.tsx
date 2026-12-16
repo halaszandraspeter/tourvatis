@@ -3,6 +3,9 @@ import { asc, desc, eq } from "drizzle-orm";
 import { Avatar } from "@/components/avatar";
 import type { PickGroup } from "@/components/pick-dialog";
 import { gearKindLabel } from "@/lib/labels";
+import { Modal } from "@/components/modal";
+import { SizeBadge } from "@/components/size-badge";
+import { Car, Home, MoveRight, Pencil, Warehouse } from "lucide-react";
 import { db, schema } from "@/db";
 import { ActionForm, DeleteForm, Field, NativeSelect } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
@@ -71,15 +74,29 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
   const containerCandidates: PickGroup[] = [
     { title: "Csomagok", items: all.filter((b) => b.kind === "container" && !myContainers.includes(b.id)).map((b) => pick(b, "container")) },
   ];
+  const loc = current.get(id) ?? null;
+  const LocIcon = !loc || loc.type === "practice_room" ? Warehouse : loc.type === "car" ? Car : Home;
   return (
     <div className="max-w-xl">
-      <PageHeader title={bundle.name} back="/cuccok" />
-      <p className="-mt-2 mb-4 text-sm text-muted-foreground">
-        {gearKindLabel[bundle.kind]}
-        {!isContainer && myContainers.length > 0 && ` · csomagban: ${containerNames(id)}`}
-      </p>
+      <PageHeader title={bundle.name} back="/cuccok">
+        <Modal label="Szerkesztés" icon={<Pencil />} title={`${gearKindLabel[bundle.kind]} szerkesztése`} testId="edit">
+          <BundleForm bundle={bundle} />
+          <Separator className="my-5" />
+          <DeleteForm action={deleteBundle} id={bundle.id} confirmText={`Biztosan törlöd: ${bundle.name}?`} />
+        </Modal>
+      </PageHeader>
+      <div className="-mt-2 mb-4 flex items-center gap-3">
+        <Avatar kind={isContainer ? "container" : "bundle"} name={bundle.name} pictureId={bundle.pictureId} size="lg" />
+        <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">
+          <span className="flex items-center gap-2">
+            {gearKindLabel[bundle.kind]} <SizeBadge size={bundle.size} />
+          </span>
+          {!isContainer && myContainers.length > 0 && <span>csomagban: {containerNames(id)}</span>}
+          {bundle.notes && <span className="text-foreground/80">{bundle.notes}</span>}
+        </div>
+      </div>
 
-      <section id="tartalom" className="mb-6 rounded-xl border p-4">
+      <section id="tartalom" className="mb-4 rounded-xl border p-4">
         <h2 className="mb-3 text-sm font-medium">{isContainer ? `Tartalma (${inside.length})` : "Csomagokban"}</h2>
         {isContainer ? (
           <ContainerContents
@@ -92,58 +109,73 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
         )}
       </section>
 
-      <section className="mb-6 rounded-xl border p-4">
-        <div className="text-sm text-muted-foreground">
-          Most itt van{!isContainer && myContainers.length > 0 && " (a csomagjával együtt, hacsak külön nem vitték)"}
+      <section className="rounded-xl border p-4" data-testid="location">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <LocIcon className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs text-muted-foreground">
+              Most itt van{!isContainer && myContainers.length > 0 && " (a csomagjával)"}
+            </div>
+            <div className="truncate text-lg font-medium" data-testid="current-location">
+              {nameLoc(loc)}
+            </div>
+          </div>
+          <Modal label="Áthelyezés" icon={<MoveRight />} title={`Hová került: ${bundle.name}?`} testId="move">
+            <MoveForm bundleId={id} cars={cars} people={people} />
+          </Modal>
         </div>
-        <div className="mb-3 text-lg font-medium" data-testid="current-location">
-          {nameLoc(current.get(id) ?? null)}
-        </div>
-        <ActionForm action={moveBundle} submitLabel="Áthelyezés" className="gap-3">
-          <input type="hidden" name="bundleId" value={id} />
-          <Field label="Hová került?" htmlFor="to">
-            <NativeSelect id="to" name="to" defaultValue="">
-              <option value="">Válassz…</option>
-              <option value="practice_room">Próbaterem</option>
-              <optgroup label="Autóban">
-                {cars.map((c) => (
-                  <option key={c.id} value={`car:${c.id}`}>{c.plate}</option>
-                ))}
-              </optgroup>
-              <optgroup label="Valakinél otthon">
-                {people.map((p) => (
-                  <option key={p.id} value={`person:${p.id}`}>{p.name}</option>
-                ))}
-              </optgroup>
-            </NativeSelect>
-          </Field>
-          <Field label="Mikor?" htmlFor="at" hint="Üresen hagyva: most">
-            <DateTime24 id="at" name="at" />
-          </Field>
-          <Field label="Megjegyzés" htmlFor="note">
-            <Input id="note" name="note" placeholder="pl. javításra vitte" />
-          </Field>
-        </ActionForm>
         {moves.length > 0 && (
-          <ul className="mt-4 flex flex-col gap-1 border-t pt-3 text-sm">
-            {moves.map(({ move, by, eventId, venue }) => (
-              <li key={move.id} className={move.at > now ? "text-muted-foreground" : undefined}>
-                <span className="tabular-nums">{formatDateTime(move.at)}</span> → {nameLoc(locFromRow(move))}
-                {move.source === "event" ? (
-                  <a href={`/esemenyek/${eventId}`} className="ml-1 underline">({venue ?? "esemény"})</a>
-                ) : (
-                  <span className="ml-1 text-muted-foreground">({by ?? "kézzel"}{move.note ? `: ${move.note}` : ""})</span>
-                )}
-                {move.at > now && <span className="ml-1 text-xs">· tervezett</span>}
-              </li>
-            ))}
-          </ul>
+          <details className="mt-3 border-t pt-2">
+            <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Előzmények ({moves.length})</summary>
+            <ul className="mt-2 flex flex-col gap-1 text-sm">
+              {moves.map(({ move, by, eventId, venue }) => (
+                <li key={move.id} className={move.at > now ? "text-muted-foreground" : undefined}>
+                  <span className="tabular-nums">{formatDateTime(move.at)}</span> → {nameLoc(locFromRow(move))}
+                  {move.source === "event" ? (
+                    <a href={`/esemenyek/${eventId}`} className="ml-1 underline">({venue ?? "esemény"})</a>
+                  ) : (
+                    <span className="ml-1 text-muted-foreground">({by ?? "kézzel"}{move.note ? `: ${move.note}` : ""})</span>
+                  )}
+                  {move.at > now && <span className="ml-1 text-xs">· tervezett</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </section>
-
-      <BundleForm bundle={bundle} />
-      <Separator className="my-6" />
-      <DeleteForm action={deleteBundle} id={bundle.id} confirmText={`Biztosan törlöd: ${bundle.name}?`} />
     </div>
+  );
+}
+
+/** Manual move ("the bass amp is now at Bence's"), shared by items and containers. */
+function MoveForm({ bundleId, cars, people }: { bundleId: string; cars: { id: string; plate: string }[]; people: { id: string; name: string }[] }) {
+  return (
+    <ActionForm action={moveBundle} submitLabel="Áthelyezés" className="gap-3">
+      <input type="hidden" name="bundleId" value={bundleId} />
+      <Field label="Hová került?" htmlFor="to">
+        <NativeSelect id="to" name="to" defaultValue="">
+          <option value="">Válassz…</option>
+          <option value="practice_room">Próbaterem</option>
+          <optgroup label="Autóban">
+            {cars.map((c) => (
+              <option key={c.id} value={`car:${c.id}`}>{c.plate}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Valakinél otthon">
+            {people.map((p) => (
+              <option key={p.id} value={`person:${p.id}`}>{p.name}</option>
+            ))}
+          </optgroup>
+        </NativeSelect>
+      </Field>
+      <Field label="Mikor?" htmlFor="at" hint="Üresen hagyva: most">
+        <DateTime24 id="at" name="at" />
+      </Field>
+      <Field label="Megjegyzés" htmlFor="note">
+        <Input id="note" name="note" placeholder="pl. javításra vitte" />
+      </Field>
+    </ActionForm>
   );
 }

@@ -59,8 +59,13 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
     await logChange("bundle", bundleId, `Új ${what.toLowerCase()}: ${name}`);
   }
   revalidatePath("/cuccok");
+  // Edits happen in a popup on the cucc's own page: stay there.
+  if (id) {
+    revalidatePath(`/cuccok/${id}`);
+    return { ok: true };
+  }
   // A new container opens straight away so its contents can be filled in.
-  redirect(!id && kind === "container" ? `/cuccok/${bundleId}#tartalom` : "/cuccok");
+  redirect(kind === "container" ? `/cuccok/${bundleId}#tartalom` : "/cuccok");
 }
 
 export async function deleteBundle(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
