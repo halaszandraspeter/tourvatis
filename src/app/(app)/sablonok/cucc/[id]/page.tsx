@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { DeleteForm } from "@/components/form";
+import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
-import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { deleteGearTemplate } from "../actions";
 import { GearTemplateForm } from "../gear-template-form";
@@ -22,9 +21,7 @@ export default async function EditGearTemplatePage({ params }: PageProps<"/sablo
       <p className="mb-4 text-sm text-muted-foreground">
         A változás csak az ezután létrehozott eseményekre hat, a meglévők saját listát használnak.
       </p>
-      <GearTemplateForm template={template} selected={rows.map((r) => r.bundleId)} />
-      <Separator className="my-6" />
-      <DeleteForm action={deleteGearTemplate} id={template.id} confirmText={`Biztosan törlöd: ${template.name}?`} />
+      <GearTemplateForm template={template} selected={rows.map((r) => r.bundleId)} footer={<DeleteButton action={deleteGearTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />
     </div>
   );
 }

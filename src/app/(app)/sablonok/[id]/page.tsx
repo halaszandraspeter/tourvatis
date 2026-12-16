@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { DeleteForm } from "@/components/form";
+import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
-import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { getSettings } from "@/lib/settings";
 import { deleteTemplate } from "../actions";
@@ -28,9 +27,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/sablonok/
         template={template}
         gatherMin={settings.gatherMin}
         steps={steps.map(({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }) => ({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }))}
-      />
-      <Separator className="my-6" />
-      <DeleteForm action={deleteTemplate} id={template.id} confirmText={`Biztosan törlöd: ${template.name}?`} />
+      footer={<DeleteButton action={deleteTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />
     </div>
   );
 }

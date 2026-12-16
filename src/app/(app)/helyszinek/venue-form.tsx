@@ -6,9 +6,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { hasGoogleKey } from "@/lib/google";
 import { saveVenue } from "./actions";
 
-export function VenueForm({ venue }: { venue?: Venue }) {
+export function VenueForm({ venue, footer}: { footer?: React.ReactNode; venue?: Venue }) {
   return (
-    <ActionForm action={saveVenue}>
+    <ActionForm action={saveVenue} footer={footer}>
       {venue && <input type="hidden" name="id" value={venue.id} />}
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={venue?.name} required placeholder="pl. Grizzly Music Pub" />

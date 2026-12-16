@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { DIALOG_CLASS, useDialog } from "@/components/use-dialog";
+import { DIALOG_CLASS, SHEET_BAR, useDialog } from "@/components/use-dialog";
 import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -48,8 +48,8 @@ export function PickDialog({
       <Button
         type="button"
         variant="outline"
-        size="sm"
-        className="self-start border-dashed text-muted-foreground"
+        size="lg"
+        className="h-11 self-start border-dashed px-4 text-muted-foreground"
         onClick={open}
         data-testid={testId}
       >
@@ -57,23 +57,22 @@ export function PickDialog({
       </Button>
       <dialog
         ref={attach}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
         onClose={() => setPicked(new Set())}
         onClick={(e) => {
           if (e.target === e.currentTarget) close();
         }}
         className={DIALOG_CLASS}
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" aria-hidden />
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="font-semibold">{title}</h2>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()}>
-            <X />
-          </Button>
+        <div className={cn("border-b", SHEET_BAR)} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} data-testid="sheet-bar">
+          <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-muted-foreground/40 sm:hidden" aria-hidden />
+          <div className="flex items-center justify-between px-4 py-3">
+            <h2 className="font-semibold">{title}</h2>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()} className="max-sm:hidden">
+              <X />
+            </Button>
+          </div>
         </div>
-        <div data-scroll className="max-h-[60vh] overflow-y-auto px-2 py-2">
+        <div data-scroll className="max-h-[60vh] overflow-y-auto overscroll-contain px-2 py-2 max-sm:max-h-[50dvh]">
           {shown.map((g) => (
             <div key={g.title} className="mb-2">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground uppercase">{g.title}</div>
@@ -124,7 +123,9 @@ export function PickDialog({
             disabled={picked.size === 0}
             onClick={() => {
               const ids = [...picked];
-              close(() => onConfirm(ids));
+              // Show the change at once; the popup's history entry is removed meanwhile.
+              onConfirm(ids);
+              close();
             }}
             data-testid={testId ? `${testId}-ok` : undefined}
           >

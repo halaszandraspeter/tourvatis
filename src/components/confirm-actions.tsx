@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,12 +25,20 @@ export function DeleteButton({
 }) {
   const dialog = useDialog();
   const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
     <>
-      <Button type="button" variant="outline" size="lg" className="text-destructive hover:text-destructive" onClick={dialog.open} disabled={pending} data-testid={testId}>
-        <Trash2 /> {pending ? "…" : "Törlés"}
-      </Button>
+      <span className="flex flex-col gap-1">
+        <Button type="button" variant="outline" size="lg" className="self-start text-destructive hover:text-destructive" onClick={dialog.open} disabled={pending} data-testid={testId}>
+          <Trash2 /> {pending ? "…" : "Törlés"}
+        </Button>
+        {error && (
+          <span role="alert" className="max-w-56 text-xs text-destructive">
+            {error}
+          </span>
+        )}
+      </span>
       <ConfirmDialog
         dialog={dialog}
         title="Biztosan törlöd?"
@@ -38,14 +46,14 @@ export function DeleteButton({
         destructive
         testId={`${testId}-confirm`}
         onConfirm={() =>
-          // Leave the popup's history entry first, then delete (which navigates away).
           // Leave this and any surrounding popup first, so "back" after deleting doesn't come here.
           closeAllPopups(() =>
             start(async () => {
               const fd = new FormData();
               fd.set("id", id);
               const res = await action(undefined, fd);
-              if (res?.ok && redirectTo) router.replace(redirectTo);
+              if (res?.error) setError(res.error);
+              else if (res?.ok && redirectTo) router.replace(redirectTo);
             }),
           )
         }

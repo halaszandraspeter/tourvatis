@@ -77,6 +77,8 @@ export const person = pgTable("person", {
   ...address("home_"),
   travelMode: travelMode("travel_mode").notNull().default("DRIVE"),
   active: boolean().notNull().default(true),
+  /** Palette key for telling people (and their cars) apart on screen; null = automatic. */
+  color: text(),
   ...timestamps,
 });
 
@@ -90,8 +92,6 @@ export const car = pgTable("car", {
   seats: integer().notNull().default(5),
   /** Room in the boot, counted in seats (people can't sit there); halves allowed, e.g. 2.5. */
   trunkSlots: doublePrecision("trunk_slots").notNull().default(2),
-  /** Palette key for telling cars apart on screen; null = automatic. */
-  color: text(),
   pictureId: pictureId(),
   notes: text(),
   ...timestamps,

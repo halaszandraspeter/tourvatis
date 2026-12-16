@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { ACCENTS } from "@/lib/colors";
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -20,6 +21,7 @@ const PersonForm = z.object({
   phone: optText,
   travelMode: z.enum(travelModes),
   active: checkbox,
+  color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   ...addressShape,
 });
 
@@ -89,5 +91,6 @@ export async function deletePerson(_prev: ActionResult, fd: FormData): Promise<A
   if (p?.pictureId) await db.delete(schema.picture).where(eq(schema.picture.id, p.pictureId));
   if (p) await logChange("person", id, `Személy törölve: ${p.name}`);
   revalidatePath("/emberek");
-  redirect("/emberek");
+  // DeleteButton moves on to the list (replacing this page in the history).
+  return { ok: true };
 }

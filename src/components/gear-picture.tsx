@@ -1,7 +1,14 @@
 import { Briefcase, Package } from "lucide-react";
 import type { BundleSize, GearKind } from "@/db/schema";
-import { SizeBadge } from "@/components/size-badge";
-import { gearKindLabel } from "@/lib/labels";
+import { bundleSizeLabel, bundleSizeShort, gearKindLabel } from "@/lib/labels";
+
+/** Solid size colours for the picture corner (same hues as the small size badges). */
+const SIZE_CORNER: Record<BundleSize, string> = {
+  small: "bg-teal-600 text-white",
+  medium: "bg-amber-400 text-amber-950",
+  large: "bg-orange-600 text-white",
+  xlarge: "bg-rose-600 text-white",
+};
 import { cn } from "@/lib/utils";
 
 /**
@@ -40,15 +47,24 @@ export function GearPicture({
       )}
       <span
         className={cn(
-          "absolute top-0 left-0 rounded-br-lg bg-black/70 font-medium text-white backdrop-blur-sm",
-          big ? "px-2.5 py-1 text-sm" : "px-1.5 py-0.5 text-[10px] leading-none",
+          "absolute top-0 left-0 bg-black/75 font-medium text-white",
+          big ? "rounded-tl-xl rounded-br-xl px-3 py-1 text-sm" : "rounded-tl-lg rounded-br-lg px-1.5 py-0.5 text-[10px] leading-none",
         )}
       >
         {gearKindLabel[kind]}
       </span>
       {size && (
-        <span className={cn("absolute right-0 bottom-0 rounded-tl-lg bg-black/70 backdrop-blur-sm", big ? "p-1.5" : "p-1")}>
-          <SizeBadge size={size} className={cn("bg-background", big && "h-6 min-w-7 text-xs")} />
+        <span
+          className={cn(
+            "absolute right-0 bottom-0 font-mono font-bold",
+            SIZE_CORNER[size],
+            big ? "rounded-tl-xl rounded-br-xl px-3.5 py-1.5 text-lg" : "rounded-tl-lg rounded-br-lg px-2 py-0.5 text-xs",
+          )}
+          title={bundleSizeLabel[size]}
+          aria-label={`Méret: ${bundleSizeLabel[size]}`}
+          data-testid="size-corner"
+        >
+          {bundleSizeShort[size]}
         </span>
       )}
     </div>

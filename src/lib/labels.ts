@@ -107,3 +107,13 @@ export const bundleSizeShort = { small: "S", medium: "M", large: "L", xlarge: "X
 export const bundleSizeSeats = { small: "¼ ülés", medium: "½ ülés", large: "1 ülés", xlarge: "1½ ülés" } as const;
 export const gearKindLabel = { item: "Tárgy", container: "Csomag" } as const;
 export const bundleSizes = Object.keys(bundleSizeLabel) as (keyof typeof bundleSizeLabel)[];
+
+/** "Budapest, Fő utca 1, 1011 Magyarország" → "Budapest, Fő utca 1": no postcode, no country. */
+export function shortAddress(address: string) {
+  const parts = address
+    .split(",")
+    .map((p) => p.trim())
+    .map((p) => p.replace(/^\d{4}\s+/, "").replace(/\s+\d{4}$/, "").trim())
+    .filter((p) => p && !/^\d{4}$/.test(p) && !/^(Magyarország|Hungary)$/i.test(p));
+  return parts.join(", ");
+}

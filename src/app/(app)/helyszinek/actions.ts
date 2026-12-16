@@ -41,5 +41,6 @@ export async function deleteVenue(_prev: ActionResult, fd: FormData): Promise<Ac
   const [v] = await db.delete(schema.venue).where(eq(schema.venue.id, id)).returning();
   if (v) await logChange("venue", id, `Helyszín törölve: ${v.name}`);
   revalidatePath("/helyszinek");
-  redirect("/helyszinek");
+  // DeleteButton moves on to the list (replacing this page in the history).
+  return { ok: true };
 }

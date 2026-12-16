@@ -2,14 +2,15 @@ import type { Person } from "@/db/schema";
 import { AddressInput } from "@/components/address-input";
 import { PictureInput } from "@/components/picture-input";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
+import { ColorPicker } from "@/components/color-picker";
 import { Input } from "@/components/ui/input";
 import { hasGoogleKey } from "@/lib/google";
 import { roleLabel, roles, travelModeLabel, travelModes } from "@/lib/labels";
 import { savePerson } from "./actions";
 
-export function PersonForm({ person }: { person?: Person }) {
+export function PersonForm({ person, footer}: { footer?: React.ReactNode; person?: Person }) {
   return (
-    <ActionForm action={savePerson}>
+    <ActionForm action={savePerson} footer={footer}>
       {person && <input type="hidden" name="id" value={person.id} />}
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={person?.name} required />
@@ -41,6 +42,9 @@ export function PersonForm({ person }: { person?: Person }) {
             <option key={m} value={m}>{travelModeLabel[m]}</option>
           ))}
         </NativeSelect>
+      </Field>
+      <Field label="Szín" htmlFor="color" hint="Erről ismered fel őt és az autóit a beosztásban.">
+        <ColorPicker name="color" value={person?.color} />
       </Field>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="active" defaultChecked={person?.active ?? true} className="size-4" />

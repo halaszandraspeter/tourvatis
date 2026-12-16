@@ -67,7 +67,7 @@ export function accent(seed: string, chosen?: string | null): Accent {
 }
 
 /**
- * Colours for all cars: chosen ones first, the rest get the next unused automatic colour in the
+ * Colours for all cars: their owner's chosen colour first, the rest get the next unused automatic colour in the
  * order the cars were added, so a band's few cars never share a colour by accident.
  */
 export function carColors(cars: { id: string; color: string | null; createdAt: Date }[]): Map<string, AccentKey> {

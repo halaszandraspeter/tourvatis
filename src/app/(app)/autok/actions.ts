@@ -9,7 +9,6 @@ import type { ActionResult } from "@/components/form";
 import { optText, parseForm, reqText } from "@/lib/form-data";
 import { logChange, requireAuth } from "@/lib/session";
 import { savePictureFromForm } from "@/lib/pictures";
-import { ACCENTS } from "@/lib/colors";
 
 const CarForm = z.object({
   id: z.string().optional(),
@@ -20,9 +19,8 @@ const CarForm = z.object({
   // Halves allowed (2.5); a comma works too.
   trunkSlots: z.preprocess(
     (v) => (typeof v === "string" ? v.replace(",", ".") : v),
-    z.coerce.number().min(0, "Legalább 0").max(12, "Max. 12").multipleOf(0.5, "Fél ülésenként adható meg (pl. 2,5)"),
+    z.coerce.number().min(0, "Legalább 0").max(6, "Max. 6").multipleOf(0.5, "Fél ülésenként adható meg (pl. 2,5)"),
   ),
-  color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   notes: optText,
 });
 
@@ -57,5 +55,6 @@ export async function deleteCar(_prev: ActionResult, fd: FormData): Promise<Acti
   if (c?.pictureId) await db.delete(schema.picture).where(eq(schema.picture.id, c.pictureId));
   if (c) await logChange("car", id, `Autó törölve: ${c.plate}`);
   revalidatePath("/autok");
-  redirect("/autok");
+  // DeleteButton moves on to the list (replacing this page in the history).
+  return { ok: true };
 }

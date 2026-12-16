@@ -14,13 +14,24 @@ const stack: Entry[] = [];
 const pending: (() => void)[] = [];
 let listening = false;
 
+/** While a popup is open, stop Chrome's pull-to-refresh (dragging a sheet down mustn't reload). */
+function syncOverscroll() {
+  const v = stack.length ? "none" : "";
+  document.documentElement.style.overscrollBehaviorY = v;
+  document.body.style.overscrollBehaviorY = v;
+}
+
 function listen() {
   if (listening || typeof window === "undefined") return;
   listening = true;
   window.addEventListener("popstate", () => {
     const fn = pending.shift();
-    if (fn) return fn();
+    if (fn) {
+      syncOverscroll();
+      return fn();
+    }
     stack.pop()?.closeSilently();
+    syncOverscroll();
   });
 }
 
@@ -32,6 +43,7 @@ export function closeAllPopups(then: () => void) {
   const n = stack.length;
   if (!n) return then();
   for (const e of stack.splice(0)) e.closeSilently();
+  syncOverscroll();
   pending.push(then);
   window.history.go(-n);
 }
@@ -66,6 +78,7 @@ export function useDialog() {
       const i = e ? stack.indexOf(e) : -1;
       if (i >= 0) {
         stack.splice(i, 1);
+        syncOverscroll();
         pending.push(() => then?.());
         window.history.back();
       } else then?.();
@@ -89,6 +102,7 @@ export function useDialog() {
     };
     entry.current = e;
     stack.push(e);
+    syncOverscroll();
     window.history.pushState({ tvPopup: stack.length }, "");
   }, []);
 
@@ -97,25 +111,25 @@ export function useDialog() {
     ref.current?.close();
   }, []);
 
-  // Swipe down to close, while the content is scrolled to the top.
+  // Swipe down on the handle / title bar to close (that bar has touch-action: none, so the
+  // browser doesn't scroll or refresh the page underneath).
   const startY = useRef<number | null>(null);
-  const onTouchStart = useCallback((e: React.TouchEvent<HTMLDialogElement>) => {
-    const scroller = (e.target as HTMLElement).closest("[data-scroll]");
-    startY.current = !scroller || scroller.scrollTop <= 0 ? e.touches[0].clientY : null;
+  const onTouchStart = useCallback((e: React.TouchEvent<HTMLElement>) => {
+    startY.current = e.touches[0].clientY;
   }, []);
-  const onTouchMove = useCallback((e: React.TouchEvent<HTMLDialogElement>) => {
+  const onTouchMove = useCallback((e: React.TouchEvent<HTMLElement>) => {
     if (startY.current == null || !ref.current) return;
     const dy = e.touches[0].clientY - startY.current;
     ref.current.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
   }, []);
   const onTouchEnd = useCallback(
-    (e: React.TouchEvent<HTMLDialogElement>) => {
+    (e: React.TouchEvent<HTMLElement>) => {
       const d = ref.current;
       if (startY.current == null || !d) return;
       const dy = e.changedTouches[0].clientY - startY.current;
       startY.current = null;
       d.style.transform = "";
-      if (dy > 90) close();
+      if (dy > 70) close();
     },
     [close],
   );
@@ -132,4 +146,7 @@ export function useDialog() {
 
 /** Popup frame classes: a bottom sheet on phones, a centred card on bigger screens. */
 export const DIALOG_CLASS =
-  "m-auto w-[min(32rem,calc(100vw-1.5rem))] rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60 transition-transform max-sm:mb-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none";
+  "m-auto w-[min(32rem,calc(100vw-1.5rem))] overscroll-contain rounded-2xl border bg-card p-0 text-card-foreground shadow-xl backdrop:bg-black/60 transition-transform max-sm:mb-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none";
+
+/** The draggable top bar of a sheet: grab handle (phones) + title. */
+export const SHEET_BAR = "touch-none select-none";

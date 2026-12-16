@@ -7,7 +7,8 @@ import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import { AlertTriangle, ExternalLink, Phone, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { db, schema } from "@/db";
 import { AddressInput } from "@/components/address-input";
-import { ActionForm, DeleteForm, Field, NativeSelect, SubmitButton } from "@/components/form";
+import { ActionForm, Field, NativeSelect, SubmitButton } from "@/components/form";
+import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
 import { WeatherSummary, WithWeather } from "@/components/weather";
 import { weatherPlaces } from "@/lib/weather";
@@ -17,7 +18,6 @@ import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
-import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { loadEvent } from "@/lib/events";
 import { loadLog } from "@/lib/changelog";
@@ -379,8 +379,9 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
               <Textarea id="notes" name="notes" defaultValue={event.notes ?? ""} />
             </Field>
           </AutoSaveForm>
-          <Separator className="my-4" />
-          <DeleteForm action={deleteEvent} id={event.id} confirmText={`Biztosan törlöd: ${event.title}?`} />
+          <div className="mt-4 border-t pt-4">
+            <DeleteButton action={deleteEvent} id={event.id} name={event.title} redirectTo="/esemenyek" />
+          </div>
         </div>
       </details>
     </div>

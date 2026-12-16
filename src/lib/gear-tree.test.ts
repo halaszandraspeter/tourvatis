@@ -31,3 +31,12 @@ describe("gear tree", () => {
     expect(insideAny("pedal", new Set(["cablebag"]), contents)).toBe(false);
   });
 });
+
+import { shortAddress } from "./labels";
+describe("shortAddress", () => {
+  it("drops postcode and country", () => {
+    expect(shortAddress("Budapest, Fő utca 1, 1011 Magyarország")).toBe("Budapest, Fő utca 1");
+    expect(shortAddress("3530 Miskolc, Széchenyi u. 5, Hungary")).toBe("Miskolc, Széchenyi u. 5");
+    expect(shortAddress("Miskolc, Széchenyi István út 107, 3525")).toBe("Miskolc, Széchenyi István út 107");
+  });
+});

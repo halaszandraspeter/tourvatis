@@ -3,6 +3,7 @@ import { Avatar } from "@/components/avatar";
 import { loadCarColors } from "@/lib/car-colors";
 import { ACCENTS } from "@/lib/colors";
 import { cn } from "@/lib/utils";
+import { SeatDots } from "@/components/seat-dots";
 import { db, schema } from "@/db";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
 
@@ -30,7 +31,12 @@ export default async function CarsPage() {
                   {car.plate}
                 </span>
               }
-              meta={[owner, car.model, `${car.seats} ülés`, `csomagtartó: ${car.trunkSlots.toLocaleString("hu-HU")} ülésnyi`].filter(Boolean).join(" · ")}
+              meta={
+                <span className="flex flex-col gap-1">
+                  <span className="truncate">{[owner, car.model].filter(Boolean).join(" · ")}</span>
+                  <SeatDots seats={car.seats} trunk={car.trunkSlots} color={colors.get(car.id) ?? "slate"} />
+                </span>
+              }
             />
           ))}
         </div>

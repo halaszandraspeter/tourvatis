@@ -82,8 +82,8 @@ export function ContainerContents({
             create();
           }}
         >
-          <Input ref={input} name="newItem" placeholder="Új tárgy neve, pl. lábgép" aria-label="Új tárgy neve" disabled={pending} />
-          <Button type="submit" variant="outline" size="sm" disabled={pending}>
+          <Input ref={input} name="newItem" placeholder="Új tárgy neve, pl. lábgép" aria-label="Új tárgy neve" disabled={pending} className="h-11 text-base" />
+          <Button type="submit" variant="outline" size="lg" disabled={pending} className="h-11 px-4">
             <Plus /> Új
           </Button>
         </form>

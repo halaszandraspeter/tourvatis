@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DIALOG_CLASS, useDialog } from "@/components/use-dialog";
+import { DIALOG_CLASS, SHEET_BAR, useDialog } from "@/components/use-dialog";
 import { cn } from "@/lib/utils";
 
 /** The popup's frame: grab handle on phones, title, X, scrolling body. */
@@ -24,20 +24,24 @@ export function DialogFrame({
   return (
     <dialog
       ref={attach}
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
       className={cn(DIALOG_CLASS, className)}
       data-testid={testId}
     >
-      <div className="sticky top-0 z-10 border-b bg-card">
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden" aria-hidden />
+      <div
+        className={cn("sticky top-0 z-10 border-b bg-card", SHEET_BAR)}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        data-testid="sheet-bar"
+      >
+        <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-muted-foreground/40 sm:hidden" aria-hidden />
         <div className="flex items-center justify-between px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()}>
+          {/* Phones close by swiping the bar down (or back); the X is for bigger screens. */}
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bezárás" onClick={() => close()} className="max-sm:hidden">
             <X />
           </Button>
         </div>
@@ -96,7 +100,7 @@ export function Modal({
         {!iconOnly && label}
       </Button>
       <DialogFrame dialog={dialog} title={title} testId={testId ? `${testId}-dialog` : undefined}>
-        <div data-scroll className="max-h-[75vh] overflow-y-auto p-4">
+        <div data-scroll className="max-h-[75vh] overflow-y-auto overscroll-contain p-4 max-sm:max-h-[60dvh]">
           {children}
         </div>
       </DialogFrame>

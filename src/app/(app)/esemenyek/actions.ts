@@ -228,7 +228,8 @@ export async function deleteEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   for (const f of followers) await recomputeEvent(f.id);
   if (e) await logChange("event", id, `Esemény törölve: ${e.title}, ${formatDateTime(e.showStart)}`);
   revalidatePath("/esemenyek");
-  redirect("/esemenyek");
+  // DeleteButton moves on to the list (replacing this page in the history).
+  return { ok: true };
 }
 
 // ---------- steps ----------

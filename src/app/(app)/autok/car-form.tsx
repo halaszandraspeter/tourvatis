@@ -5,10 +5,12 @@ import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PictureInput } from "@/components/picture-input";
-import { accentLabel, type AccentKey } from "@/lib/colors";
 import { saveCar } from "./actions";
 
-export async function CarForm({ car, defaultOwnerId }: { car?: Car; defaultOwnerId?: string }) {
+const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const TRUNK = Array.from({ length: 13 }, (_, i) => i / 2); // 0 … 6 in halves
+
+export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.ReactNode; car?: Car; defaultOwnerId?: string }) {
   const members = await db
     .select({ id: schema.person.id, name: schema.person.name })
     .from(schema.person)
@@ -16,14 +18,14 @@ export async function CarForm({ car, defaultOwnerId }: { car?: Car; defaultOwner
     .orderBy(asc(schema.person.name));
 
   return (
-    <ActionForm action={saveCar}>
+    <ActionForm action={saveCar} footer={footer}>
       {car && <input type="hidden" name="id" value={car.id} />}
       <PictureInput pictureId={car?.pictureId} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Rendszám" htmlFor="plate">
           <Input id="plate" name="plate" defaultValue={car?.plate} required className="uppercase" placeholder="ABC-123" />
         </Field>
-        <Field label="Tulajdonos" htmlFor="ownerId" hint="Alapból ő vezeti.">
+        <Field label="Tulajdonos" htmlFor="ownerId" hint="Alapból ő vezeti, és az autó az ő színét kapja (Emberek).">
           <NativeSelect id="ownerId" name="ownerId" defaultValue={car?.ownerId ?? defaultOwnerId} required>
             <option value="">–</option>
             {members.map((m) => (
@@ -35,23 +37,24 @@ export async function CarForm({ car, defaultOwnerId }: { car?: Car; defaultOwner
           <Input id="model" name="model" defaultValue={car?.model ?? ""} placeholder="pl. Skoda Octavia kombi" />
         </Field>
         <Field label="Ülések száma (sofőrrel)" htmlFor="seats">
-          <Input id="seats" name="seats" type="number" min={1} max={9} defaultValue={car?.seats ?? 5} required />
-        </Field>
-        <Field
-          label="Csomagtartó (ülésnyi hely)"
-          htmlFor="trunkSlots"
-          hint="Hány ülésnyi cucc fér hátra, félülésenként (pl. 2,5). Egy ülésre 1 nagy, 2 közepes vagy 4 kicsi cucc fér, egy extra nagy másfél ülést foglal."
-        >
-          <Input id="trunkSlots" name="trunkSlots" type="number" inputMode="decimal" min={0} max={12} step={0.5} defaultValue={car?.trunkSlots ?? 2} required />
-        </Field>
-        <Field label="Szín a képernyőn" htmlFor="color" hint="Erről ismered fel az autót a beosztásban.">
-          <NativeSelect id="color" name="color" defaultValue={car?.color ?? ""}>
-            <option value="">Automatikus</option>
-            {(Object.keys(accentLabel) as Exclude<AccentKey, "slate">[]).map((k) => (
-              <option key={k} value={k}>{accentLabel[k]}</option>
+          <NativeSelect id="seats" name="seats" defaultValue={String(car?.seats ?? 5)} className="h-10">
+            {SEATS.map((n) => (
+              <option key={n} value={n}>{n} ülés</option>
             ))}
           </NativeSelect>
         </Field>
+        <Field
+          label="Csomagtartó"
+          htmlFor="trunkSlots"
+          hint="Hány ülésnyi cucc fér hátra. Egy ülésre 1 nagy, 2 közepes vagy 4 kicsi cucc fér, egy extra nagy másfél ülést foglal."
+        >
+          <NativeSelect id="trunkSlots" name="trunkSlots" defaultValue={String(car?.trunkSlots ?? 2)} className="h-10">
+            {TRUNK.map((n) => (
+              <option key={n} value={n}>{n === 0 ? "nincs" : `${n.toLocaleString("hu-HU")} ülésnyi`}</option>
+            ))}
+          </NativeSelect>
+        </Field>
+
       </div>
       <Field label="Megjegyzés" htmlFor="notes">
         <Textarea id="notes" name="notes" defaultValue={car?.notes ?? ""} placeholder="pl. tetőbox, lehajtható hátsó ülés" />

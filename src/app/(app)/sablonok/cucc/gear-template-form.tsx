@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { saveGearTemplate } from "./actions";
 import { GearPicker } from "./gear-picker";
 
-export async function GearTemplateForm({ template, selected = [] }: { template?: GearTemplate; selected?: string[] }) {
+export async function GearTemplateForm({ template, selected = [], footer}: { footer?: React.ReactNode; template?: GearTemplate; selected?: string[] }) {
   const [gear, rows] = await Promise.all([
     db
       .select({ id: schema.bundle.id, name: schema.bundle.name, kind: schema.bundle.kind, size: schema.bundle.size, pictureId: schema.bundle.pictureId })
@@ -16,7 +16,7 @@ export async function GearTemplateForm({ template, selected = [] }: { template?:
     db.select({ containerId: schema.bundleContent.containerId, itemId: schema.bundleContent.itemId }).from(schema.bundleContent),
   ]);
   return (
-    <ActionForm action={saveGearTemplate}>
+    <ActionForm action={saveGearTemplate} footer={footer}>
       {template && <input type="hidden" name="id" value={template.id} />}
       <Field label="Név" htmlFor="name">
         <Input id="name" name="name" defaultValue={template?.name} required placeholder="pl. Teljes zenekar, Akusztik szett" />

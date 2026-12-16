@@ -3,7 +3,7 @@ import { Avatar } from "@/components/avatar";
 import { db, schema } from "@/db";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ListRow, PageHeader } from "@/components/page-header";
-import { roleLabel, travelModeLabel } from "@/lib/labels";
+import { roleLabel, shortAddress } from "@/lib/labels";
 
 export default async function PeoplePage() {
   const people = await db
@@ -23,8 +23,8 @@ export default async function PeoplePage() {
               key={p.id}
               href={`/emberek/${p.id}`}
               title={<span className={p.active ? "" : "text-muted-foreground line-through"}>{p.name}</span>}
-              meta={[p.address ?? "nincs lakcím", travelModeLabel[p.travelMode]].join(" · ")}
-              leading={<Avatar name={p.name} seed={p.id} pictureId={p.pictureId} size="md" className={p.active ? "" : "opacity-50 grayscale"} />}
+              meta={p.address ? shortAddress(p.address) : "nincs lakcím"}
+              leading={<Avatar name={p.name} seed={p.id} pictureId={p.pictureId} color={p.color} size="md" className={p.active ? "" : "opacity-50 grayscale"} />}
               right={<Badge variant={p.role === "member" ? "default" : "secondary"}>{roleLabel[p.role]}</Badge>}
             />
           ))}

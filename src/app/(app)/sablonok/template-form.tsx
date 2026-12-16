@@ -7,9 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { saveTemplate } from "./actions";
 import { StepsEditor, type EditorStep } from "./steps-editor";
 
-export function TemplateForm({ template, steps, gatherMin }: { template?: Template; steps: EditorStep[]; gatherMin: number }) {
+export function TemplateForm({ template, steps, gatherMin, footer}: { footer?: React.ReactNode; template?: Template; steps: EditorStep[]; gatherMin: number }) {
   return (
-    <ActionForm action={saveTemplate}>
+    <ActionForm action={saveTemplate} footer={footer}>
       {template && <input type="hidden" name="id" value={template.id} />}
       {/* Whether a gig continues to the next one is set on the event itself. */}
       <input type="hidden" name="endMode" value={template?.endMode ?? "return"} />

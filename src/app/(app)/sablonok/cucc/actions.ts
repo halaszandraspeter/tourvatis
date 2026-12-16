@@ -44,5 +44,6 @@ export async function deleteGearTemplate(_prev: ActionResult, fd: FormData): Pro
   const [t] = await db.delete(schema.gearTemplate).where(eq(schema.gearTemplate.id, id)).returning();
   if (t) await logChange("gear_template", id, `Cucc sablon törölve: ${t.name}`);
   revalidatePath("/sablonok");
-  redirect("/sablonok");
+  // DeleteButton moves on to the list (replacing this page in the history).
+  return { ok: true };
 }

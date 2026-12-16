@@ -118,7 +118,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
               {nameLoc(loc)}
             </div>
           </div>
-          <Modal label="Áthelyezés" icon={<MoveRight />} title={`Hová került: ${bundle.name}?`} testId="move">
+          <Modal label="Áthelyezés" icon={<MoveRight />} title={`Hová került: ${bundle.name}?`} testId="move" className="h-11 px-4 text-sm">
             <MoveForm bundleId={id} cars={cars} people={people} />
           </Modal>
         </div>

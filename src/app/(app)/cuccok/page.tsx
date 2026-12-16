@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { Avatar } from "@/components/avatar";
-import { SizeBadge } from "@/components/size-badge";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { EmptyState, PageHeader } from "@/components/page-header";
@@ -136,10 +135,9 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
                       <li key={it.id}>
                         <Link
                           href={`/cuccok/${it.id}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-sm hover:bg-muted"
+                          className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-base hover:bg-muted"
                         >
-                          <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="xs" /> {it.name}
-                          <SizeBadge size={it.size} />
+                          <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="md" className="rounded-full" /> {it.name}
                           {containerNames(it.id).length > 1 && (
                             <span className="text-xs text-amber-800 dark:text-amber-400" title={`Ezekben is: ${containerNames(it.id).join(", ")}`}>
                               · több csomagban

@@ -3,10 +3,9 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { ExternalLink, Phone } from "lucide-react";
 import { db, schema } from "@/db";
-import { DeleteForm } from "@/components/form";
+import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { isUuid } from "@/lib/form-data";
 import { mapsLink } from "@/lib/google";
 import { deleteVenue } from "../actions";
@@ -31,9 +30,7 @@ export default async function EditVenuePage({ params }: PageProps<"/helyszinek/[
           </Link>
         )}
       </PageHeader>
-      <VenueForm venue={venue} />
-      <Separator className="my-6" />
-      <DeleteForm action={deleteVenue} id={venue.id} confirmText={`Biztosan törlöd: ${venue.name}?`} />
+      <VenueForm venue={venue} footer={<DeleteButton action={deleteVenue} id={venue.id} name={venue.name} redirectTo="/helyszinek" />} />
     </div>
   );
 }
