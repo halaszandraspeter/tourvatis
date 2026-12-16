@@ -148,7 +148,8 @@ export function DateTime24({
   const [time, setTime] = useState(defaultValue?.slice(11, 16) ?? "");
   const value = date && time ? `${date}T${time}` : "";
   return (
-    <div className="flex gap-2">
+    // data-empty lets a form mute its submit button until both date and time are set.
+    <div className="flex gap-2" data-datetime-empty={value ? undefined : "true"}>
       <Input
         id={id}
         type="date"

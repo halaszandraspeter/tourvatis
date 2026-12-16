@@ -11,7 +11,9 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { AlertTriangle, GripVertical, Trash2, X } from "lucide-react";
+import { AlertTriangle, Car as CarIcon, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { DialogFrame } from "@/components/modal";
+import { useDialog } from "@/components/use-dialog";
 import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/avatar";
@@ -223,6 +225,54 @@ function OpForm({ fields, children, className }: { fields: Record<string, string
       ))}
       {children}
     </form>
+  );
+}
+
+/** "+ autó hozzáadása": the cars not used in this move, in a popup; tapping one adds it. */
+function AddCar({ board }: { board: Board }) {
+  const run = useContext(RunContext);
+  const dialog = useDialog();
+  const { open, close } = dialog;
+  return (
+    // A real form (op=addCar + the move's step) under the popup, like the other board actions.
+    <OpForm fields={{ op: "addCar", stepId: board.stepId, pick: "" }} className="contents">
+      {board.availableCars.length > 0 && (
+      <button
+        type="button"
+        onClick={open}
+        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed p-3 text-sm font-medium text-muted-foreground hover:bg-muted/40"
+        data-testid="add-car"
+      >
+        <Plus className="size-4" aria-hidden /> autó hozzáadása
+      </button>
+      )}
+      <DialogFrame dialog={dialog} title="Melyik autó?" testId="add-car-sheet">
+        <ul data-scroll className="max-h-[60vh] overflow-y-auto overscroll-contain p-2 max-sm:max-h-[55dvh]">
+          {board.availableCars.map((c) => (
+            <li key={c.carId}>
+              <button
+                type="button"
+                data-choice={c.plate}
+                data-car={c.carId}
+                onClick={() => {
+                  run?.({ op: "addCar", stepId: board.stepId, pick: `car:${c.carId}` });
+                  close();
+                }}
+                className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted"
+              >
+                <span className={cn("flex size-9 items-center justify-center rounded-md border", ACCENTS[c.color].soft, ACCENTS[c.color].text, ACCENTS[c.color].border)}>
+                  <CarIcon className="size-5" aria-hidden />
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className={cn("w-fit rounded px-1.5 font-mono text-base tracking-wide", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
+                  <span className="pl-1.5 text-xs text-muted-foreground">{c.ownerName}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </DialogFrame>
+    </OpForm>
   );
 }
 
@@ -627,12 +677,11 @@ export function MoveBoard({
     });
   }
 
-  const ownCarDrivers = board.ownCarDrivers;
   return (
     <CandidatesContext.Provider value={candidates}>
     <RunContext.Provider value={run}>
     <DndContext id={`board-${board.stepId}`} sensors={sensors} onDragEnd={onDragEnd}>
-      <div ref={root} className="flex flex-col gap-2" data-testid="move-board" data-move={board.moveType}>
+      <div ref={root} className="flex flex-col gap-2" data-testid="move-board" data-move={board.moveType} data-step-id={board.stepId}>
       {board.sourceLabel && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {own ? `Saját beosztás („${board.sourceLabel}” alapján indult).` : `„${board.sourceLabel}” alapján, tükrözve – amíg itt nem módosítasz, követi a változásait.`}
@@ -659,23 +708,7 @@ export function MoveBoard({
         {board.cars.map((c) => (
           <CarCard key={c.eventCarId} car={c} board={board} attending={attending} />
         ))}
-        {(board.availableCars.length > 0 || ownCarDrivers.length > 0) && (
-          <OpForm fields={{ op: "addCar", stepId: board.stepId }} className="flex min-h-14 items-center rounded-xl border-2 border-dashed p-3">
-            <AutoSelect name="pick" defaultValue="" aria-label="Autó hozzáadása">
-              <option value="">+ autó hozzáadása</option>
-              {board.availableCars.map((c) => (
-                <option key={c.carId} value={`car:${c.carId}`}>{c.plate} ({c.ownerName})</option>
-              ))}
-              {ownCarDrivers.length > 0 && (
-                <optgroup label="Saját autó (rendszám nélkül)">
-                  {ownCarDrivers.map((p) => (
-                    <option key={p.personId} value={`person:${p.personId}`}>{p.name} autója</option>
-                  ))}
-                </optgroup>
-              )}
-            </AutoSelect>
-          </OpForm>
-        )}
+        <AddCar board={board} />
       </div>
 
       <Drop id="pool:" className="rounded-xl border border-dashed p-3">

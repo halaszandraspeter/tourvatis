@@ -148,7 +148,8 @@ export function TimelineCompact({
                     {stepLabel(s)}
                     {status === "now" && <span className="rounded-full bg-primary px-2 text-xs font-medium text-primary-foreground">most</span>}
                   </span>
-                  {weather?.get(s.id) && <WeatherChip slot={weather.get(s.id)!} className="font-normal" />}
+                  {/* No weather on travel rows: the cards around them carry it. */}
+                  {s.kind !== "move" && weather?.get(s.id) && <WeatherChip slot={weather.get(s.id)!} className="font-normal" />}
                 </span>
               </li>
               {after}

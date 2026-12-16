@@ -33,12 +33,12 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
   return (
     <div className="max-w-xl">
       <PageHeader title="Új esemény" back="/esemenyek" />
-      {/* Létrehozás stays muted while the rest of the form is (no venue yet). */}
+      {/* Létrehozás stays muted until there is a venue and a date and time. */}
       {(
         <ActionForm
           action={createEvent}
           submitLabel="Létrehozás"
-          className="[&:has(fieldset:disabled)_button[type=submit]]:pointer-events-none [&:has(fieldset:disabled)_button[type=submit]]:opacity-40"
+          className="[&:has(fieldset:disabled,[data-datetime-empty])_button[type=submit]]:pointer-events-none [&:has(fieldset:disabled,[data-datetime-empty])_button[type=submit]]:opacity-40"
         >
           <label htmlFor="venueId" className="-mb-2 text-sm font-medium">
             Helyszín

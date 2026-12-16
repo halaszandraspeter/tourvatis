@@ -132,7 +132,7 @@ export function TimelineView({
               {nowBefore === s.id && <NowLine now={now} />}
               {to ? (
                 <>
-                  <DriveConnector step={s} from={from} to={to} status={status} weather={weather?.get(s.id)} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
+                  <DriveConnector step={s} from={from} to={to} status={status} board={moves?.get(s.id)?.board} summary={moves?.get(s.id)?.summary} />
                   {s.skipReason === null && <Station name={to} />}
                 </>
               ) : (

@@ -232,13 +232,11 @@ export function DriveConnector({
   status,
   board,
   summary,
-  weather,
 }: {
   step: ComputedStep;
   from: string;
   to: string;
   status: StepStatus | null;
-  weather?: WeatherSlot;
   board?: ReactNode;
   summary?: string | null;
 }) {
@@ -261,7 +259,8 @@ export function DriveConnector({
         ) : (
           <>
             <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
-            <span className="text-xs text-muted-foreground">{step.moveType === "gather" ? "gyülekező" : "indulás"}</span>
+            {/* Like the other cards: until when (gathering window, or arrival). */}
+            {step.end && <span className="text-xs text-muted-foreground tabular-nums">–{formatTime(step.end)}</span>}
           </>
         )}
       </span>
@@ -293,34 +292,38 @@ export function DriveConnector({
                 {step.label} – {skipReasonLabel[step.skipReason!]}
               </span>
             ) : (
-              <>
-                <span className="text-base">
-                  <span className="font-medium">{personal ? `${step.label} → ${to}` : `→ ${to}`}</span>
-                  {step.end && !personal && <span className="text-muted-foreground"> · érkezés {formatTime(step.end)}</span>}
-                  {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
-                </span>
-                {personal ? (
-                  <span className="text-xs text-muted-foreground">
-                    {step.moveType === "gather"
-                      ? `mindenki otthonról indul, a saját idejében · ${formatDuration(step.effectiveMin)} gyülekező`
-                      : "mindenki hazaindul, a saját idejében"}
-                  </span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
-                    {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
-                    {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
-                    {step.pinnedAt && " · rögzített indulás"}
-                  </span>
-                )}
-                {summary && <span className="text-xs text-muted-foreground" data-testid="move-summary">{summary}</span>}
-              </>
+              // Closed: just the step's name (the places are the pins on the line); details inside.
+              <span className="text-base">
+                <span className="font-medium">{step.label}</span>
+                {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
+              </span>
             )}
           </span>
-          {weather && !skipped && <WeatherChip slot={weather} size="lg" />}
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <div className="mb-1 overflow-hidden rounded-xl border bg-muted/30">
+          {!skipped && (
+            <div className="flex flex-col gap-0.5 border-b px-3 py-2 text-xs text-muted-foreground" data-testid="move-details">
+              <span>
+                {from} → {to}
+              </span>
+              {personal ? (
+                <span>
+                  {step.moveType === "gather"
+                    ? `mindenki otthonról indul, a saját idejében · ${formatDuration(step.effectiveMin)} gyülekező`
+                    : "mindenki hazaindul, a saját idejében"}
+                </span>
+              ) : (
+                <span>
+                  <span className="font-medium text-sky-800 dark:text-sky-300">{formatDuration(step.effectiveMin)}</span> ·{" "}
+                  {step.driveComputed ? "Google szerint" : "becslés:"} {step.baseMin} p
+                  {step.bufferUsed > 0 && ` + ${step.bufferUsed} p ráhagyás`}
+                  {step.pinnedAt && " · rögzített indulás"}
+                </span>
+              )}
+              {summary && <span data-testid="move-summary">{summary}</span>}
+            </div>
+          )}
           {board && !skipped && <div className="p-3">{board}</div>}
           <StepSettings step={step} />
         </div>
