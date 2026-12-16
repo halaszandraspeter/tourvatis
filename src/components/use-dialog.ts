@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
  * open popups rather than marking history.state, because Next.js rewrites the current entry's
  * state after server actions.
  */
-type Entry = { closeSilently: () => void };
+export type Entry = { closeSilently: () => void };
 const stack: Entry[] = [];
 /** Callbacks waiting for the popstate caused by our own history.back()/go(). */
 const pending: (() => void)[] = [];
@@ -33,6 +33,29 @@ function listen() {
     stack.pop()?.closeSilently();
     syncOverscroll();
   });
+}
+
+/**
+ * For overlays that aren't <dialog>s (the header and "Több" menus): take a history entry so
+ * the back button closes the overlay. `closeSilently` runs when back is pressed.
+ */
+export function pushPopupEntry(closeSilently: () => void): Entry {
+  listen();
+  const e: Entry = { closeSilently };
+  stack.push(e);
+  syncOverscroll();
+  window.history.pushState({ tvPopup: stack.length }, "");
+  return e;
+}
+
+/** Closed by the app (not by back): give the entry back, then run `then`. */
+export function dropPopupEntry(e: Entry, then?: () => void) {
+  const i = stack.indexOf(e);
+  if (i < 0) return then?.();
+  stack.splice(i, 1);
+  syncOverscroll();
+  pending.push(() => then?.());
+  window.history.back();
 }
 
 /** How many popups are open. */

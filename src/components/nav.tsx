@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useCloseMenusThen, useMenu } from "@/components/menus";
 import { CalendarDays, Car, History, LayoutList, MapPin, Menu, Package, Settings, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -53,24 +54,21 @@ const TAB = "flex flex-col items-center gap-0.5 py-1.5 text-[11px] text-muted-fo
 
 export function MobileNav() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  // Close the "Több" icons when the page changes.
-  const [shownFor, setShownFor] = useState(pathname);
-  if (shownFor !== pathname) {
-    setShownFor(pathname);
-    setOpen(false);
-  }
+  const { open, toggle, close } = useMenu("more");
+  const router = useRouter();
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
   const moreActive = inMore(pathname);
+  const closeMenusThen = useCloseMenusThen();
 
   return (
     <>
-      {open && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
+      {/* Below the header, so tapping my picture switches straight to that menu. */}
+      {open && <div className="fixed inset-0 top-20 z-20 bg-black/40 md:hidden" onClick={() => close()} aria-hidden />}
       {/* "Több": a column of icons rising above its tab. */}
       <div
         id="more-menu"
@@ -87,7 +85,10 @@ export function MobileNav() {
             href={href}
             tabIndex={open ? 0 : -1}
             className="flex items-center gap-3"
-            onClick={() => setOpen(false)}
+            onClick={(e) => {
+              e.preventDefault();
+              close(() => router.push(href));
+            }}
             data-testid={`more-${href.slice(1)}`}
           >
             <span className="rounded-lg bg-card px-2.5 py-1 text-sm font-medium shadow-md">{label}</span>
@@ -106,7 +107,13 @@ export function MobileNav() {
         {MAIN.map(({ href, label, icon: Icon }) => {
           const on = isActive(pathname, href);
           return (
-            <Link key={href} href={href} aria-current={on ? "page" : undefined} className={cn(TAB, on && "font-medium text-primary")}>
+            <Link
+              key={href}
+              href={href}
+              aria-current={on ? "page" : undefined}
+              className={cn(TAB, on && "font-medium text-primary")}
+              onClick={(e) => closeMenusThen(e, () => router.push(href))}
+            >
               <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", on && "bg-primary/10")}>
                 <Icon className="size-5" />
               </span>
@@ -116,7 +123,7 @@ export function MobileNav() {
         })}
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={toggle}
           aria-expanded={open}
           aria-controls="more-menu"
           className={cn(TAB, (open || moreActive) && "font-medium text-primary")}

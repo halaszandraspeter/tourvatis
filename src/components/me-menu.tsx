@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useMenu } from "@/components/menus";
 import { createPortal } from "react-dom";
 import { Pencil, Repeat } from "lucide-react";
 import { Avatar } from "@/components/avatar";
@@ -13,19 +14,14 @@ import { cn } from "@/lib/utils";
  * column of labelled round icons (like "Több", but downwards): edit my details, switch person.
  */
 export function MeMenu({ me }: { me: { id: string; name: string; pictureId: string | null; color: string | null } }) {
-  const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  const [shownFor, setShownFor] = useState(pathname);
-  if (shownFor !== pathname) {
-    setShownFor(pathname);
-    setOpen(false);
-  }
+  const { open, toggle, close } = useMenu("me");
+  const router = useRouter();
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
 
   const items = [
     { href: `/emberek/${me.id}`, label: "Adataim szerkesztése", icon: Pencil, testId: "me-edit" },
@@ -35,7 +31,7 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
     <div className="relative ml-auto">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         aria-expanded={open}
         aria-controls="me-menu"
         className="relative flex items-center justify-center rounded-full"
@@ -46,7 +42,7 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         <span className="absolute top-full left-1/2 mt-0.5 max-w-20 -translate-x-1/2 truncate text-xs font-medium whitespace-nowrap">{me.name}</span>
       </button>
       {/* Rendered on <body>: the header's blur would otherwise trap a fixed overlay inside it. */}
-      {open && createPortal(<div className="fixed inset-0 top-20 z-20 bg-black/40" onClick={() => setOpen(false)} aria-hidden data-testid="me-backdrop" />, document.body)}
+      {open && createPortal(<div className="fixed inset-0 top-20 z-20 bg-black/40" onClick={() => close()} aria-hidden data-testid="me-backdrop" />, document.body)}
       <div
         id="me-menu"
         data-testid="me-menu"
@@ -57,7 +53,13 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         )}
       >
         {items.map(({ href, label, icon: Icon, testId }) => (
-          <Link key={href} href={href} tabIndex={open ? 0 : -1} onClick={() => setOpen(false)} className="flex items-center gap-3" data-testid={testId}>
+          <Link key={href} href={href} tabIndex={open ? 0 : -1} onClick={(e) => {
+              e.preventDefault();
+              close(() => router.push(href));
+            }}
+            className="flex items-center gap-3"
+            data-testid={testId}
+          >
             <span className="rounded-lg bg-card px-2.5 py-1 text-sm font-medium whitespace-nowrap shadow-md">{label}</span>
             <span className="flex size-12 items-center justify-center rounded-full border bg-card shadow-lg">
               <Icon className="size-5" aria-hidden />
