@@ -10,7 +10,8 @@ import { getSettings } from "./settings";
 import { activeSteps, carriesGear, computeTimeline, outboundMove, returnMove, stepLabel, type ComputedStep, type MovePlace, type MoveType } from "./timeline";
 import { gearContents, locationNamer, projectedLocations } from "./gear-server";
 import { duplicateItems, insideAny } from "./gear-tree";
-import { sameLoc } from "./gear";
+import type { TravelMode } from "./labels";
+import { sameLoc, type Loc } from "./gear";
 import { sourceMove } from "./board";
 
 export type BoardSeat = {
@@ -56,6 +57,8 @@ export type BoardCar = {
   passengers: BoardSeat[];
   /** hint: where it has to come from when that is not simply the practice room. warn: needs a move. */
   bundles: (BoardBundle & { hint?: string | null; warn?: boolean })[];
+  /** Gyülekezés / Hazaindulás: riders' home belongings in this car (read-only) */
+  carry: { name: string; owner: string }[];
   schedule: VehicleSchedule;
   routeNote: string | null;
 };
@@ -72,7 +75,7 @@ export type Board = {
   sourceLabel: string | null;
   cars: BoardCar[];
   /** gather / disperse: people travelling on their own; band: people not in a car yet */
-  poolPeople: (BoardPerson & { note?: string | null })[];
+  poolPeople: (BoardPerson & { note?: string | null; mode?: TravelMode; time?: Date | null })[];
   /** Needed gear not in a car yet (all gear when the event has no gear list). */
   poolBundles: (BoardBundle & { where?: string })[];
   /** Gear not on the event's list, offered in the "+ cucc" menus only. */
@@ -118,7 +121,15 @@ export async function loadEvent(id: string) {
         .innerJoin(schema.person, eq(schema.car.ownerId, schema.person.id))
         .orderBy(asc(schema.car.plate)),
       db
-        .select({ id: schema.bundle.id, name: schema.bundle.name, kind: schema.bundle.kind, size: schema.bundle.size, pictureId: schema.bundle.pictureId })
+        .select({
+          id: schema.bundle.id,
+          name: schema.bundle.name,
+          kind: schema.bundle.kind,
+          size: schema.bundle.size,
+          pictureId: schema.bundle.pictureId,
+          home: schema.bundle.home,
+          homePersonId: schema.bundle.homePersonId,
+        })
         .from(schema.bundle)
         .orderBy(asc(schema.bundle.name)),
       db.select().from(schema.eventBundle).where(eq(schema.eventBundle.eventId, id)),
@@ -192,6 +203,24 @@ export async function loadEvent(id: string) {
     if (s.skipReason === null) plansByStep.set(s.id, movePlans(s, timeline.steps, vehicles, peopleFor(s.id), settings.arrivalBufferMin));
   }
 
+  // Home belongings loaded at the gathering (see syncGatherHomeGear): they are in that car when
+  // the band leaves, so later trips start from there.
+  const gatherStepIds = new Set(timeline.steps.filter((s) => s.moveType === "gather").map((s) => s.id));
+  const masterCar = new Map(cars.map((c) => [c.id, c.carId]));
+  const gatherLoad = new Map<string, string>();
+  for (const b of eventBundles) {
+    const carId = masterCar.get(b.eventCarId ?? "");
+    if (gatherStepIds.has(b.stepId) && carId) gatherLoad.set(b.bundleId, carId);
+  }
+  const locBeforeBand = (bid: string): Loc | undefined => {
+    const carId = gatherLoad.get(bid);
+    return carId ? { type: "car", carId } : projected.locs.get(bid);
+  };
+  /** Things someone keeps at home that take part in this event. */
+  const eventGearIds = new Set(eventBundles.map((b) => b.bundleId));
+  const homeThingsOf = (personId: string) =>
+    allBundles.filter((b) => b.home === "person_home" && b.homePersonId === personId && eventGearIds.has(b.id)).map((b) => b.name);
+
   const buildBoard = (step: ComputedStep): Board => {
     const moveCars = cars.filter((c) => c.stepId === step.id);
     const instructions: string[] = [];
@@ -240,7 +269,7 @@ export async function loadEvent(id: string) {
               return { ...base, hint: `a(z) ${inBox.join(", ")} csomagban is benne van`, warn: true };
             }
             if (!isFirstGear || !c.carId) return base;
-            const loc = projected.locs.get(b.bundleId);
+            const loc = locBeforeBand(b.bundleId);
             if (!loc || loc.type === "practice_room" || sameLoc(loc, { type: "car", carId: c.carId })) {
               return { ...base, hint: loc?.type === "car" ? "már az autóban" : null };
             }
@@ -250,6 +279,13 @@ export async function loadEvent(id: string) {
           })
           // Same order on every move, whatever order they were put in.
           .sort((x, y) => x.name.localeCompare(y.name, "hu")),
+        // Gyülekezés: belongings riders bring from home; Hazaindulás: what they take home.
+        carry:
+          step.moveType === "gather"
+            ? here.filter((b) => b.eventCarId === c.id).map((b) => ({ name: bundleById.get(b.bundleId)?.name ?? "?", owner: nameOf(bundleById.get(b.bundleId)?.homePersonId ?? "") }))
+            : step.moveType === "disperse"
+              ? [...riderIds].filter(Boolean).flatMap((pid) => homeThingsOf(pid!).map((name) => ({ name, owner: nameOf(pid!) })))
+              : [],
         schedule,
         routeNote: c.routeNote,
       };
@@ -275,7 +311,7 @@ export async function loadEvent(id: string) {
     const selfTravellers = new Set(pool.map((a) => a.person.id));
     const broughtBy = isFirstGear
       ? unbundled.flatMap((b) => {
-          const loc = projected.locs.get(b.id);
+          const loc = locBeforeBand(b.id);
           return loc?.type === "person_home" && selfTravellers.has(loc.personId) ? [{ bundleId: b.id, name: b.name, personName: nameOf(loc.personId) }] : [];
         })
       : [];
@@ -297,11 +333,17 @@ export async function loadEvent(id: string) {
         const p = plans?.get(a.person.id);
         const note = travelOf(step.id, a.person.id)?.travelNote ?? null;
         const t = p?.kind === "self" ? (step.moveType === "gather" ? p.start : p.end) : null;
-        return { ...personOf(a.person.id), note: step.moveType === "band" ? null : (note ?? (t ? null : "még nincs számolva")) };
+        return {
+          ...personOf(a.person.id),
+          note: step.moveType === "band" ? null : (note ?? (t ? null : "még nincs számolva")),
+          // How they travel on their own (this event's choice, else their usual one).
+          mode: (a.ep.travelMode ?? a.person.travelMode) as TravelMode,
+          time: t,
+        };
       }),
       poolBundles: unbundled
         .filter((b) => !brought.has(b.id))
-        .map((b) => ({ ...bundleOf(b.id), where: isFirstGear ? nameLoc(projected.locs.get(b.id) ?? null) : undefined })),
+        .map((b) => ({ ...bundleOf(b.id), where: isFirstGear ? nameLoc(locBeforeBand(b.id) ?? null) : undefined })),
       otherBundles: others.map((b) => bundleOf(b.id)),
       broughtBy,
       instructions,

@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const personRole = pgEnum("person_role", ["member", "crew"]);
-export const travelMode = pgEnum("travel_mode", ["DRIVE", "TRANSIT", "BICYCLE", "WALK"]);
+export const travelMode = pgEnum("travel_mode", ["DRIVE", "TRANSIT", "BICYCLE", "WALK", "TWO_WHEELER"]);
 export const bundleHome = pgEnum("bundle_home", ["practice_room", "person_home"]);
 /**
  * move = people and/or gear travel from one place to another (with a per-car manifest),

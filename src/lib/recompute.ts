@@ -5,7 +5,7 @@ import { bandMoveMinutes, disperseStart, gatherDeadline, type PlanVehicle } from
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
 import { activeSteps, computeTimeline, type ComputedStep, type MovePlace } from "./timeline";
-import { regenerateEventMoves } from "./gear-server";
+import { regenerateEventMoves, syncGatherHomeGear } from "./gear-server";
 import { syncMirrors } from "./board";
 
 const coords = (lat: number | null | undefined, lng: number | null | undefined): LatLng | null =>
@@ -308,7 +308,8 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     .set({ routesComputedAt: new Date(), routesNote: notes.length ? notes.join(" ") : null })
     .where(eq(schema.event.id, eventId));
 
-  // 3) Gear moves implied by this event (at the final times).
+  // 3) Home belongings ride in the gathering cars; then the gear moves this event implies.
+  await syncGatherHomeGear(eventId, timeline);
   await regenerateEventMoves(event, timeline);
 }
 

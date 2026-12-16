@@ -110,3 +110,17 @@ describe("locationAt", () => {
     expect(sameLoc(room, { type: "person_home", personId: "x" })).toBe(false);
   });
 });
+
+describe("home belongings at the gathering", () => {
+  it("are loaded into the rider's car when the gathering starts", () => {
+    const start = new Date("2027-03-20T15:00:00Z");
+    const moves = eventMoves({
+      eventId: "e",
+      steps: [{ id: "g", kind: "move", moveFrom: "homes", moveTo: "practice_room", moveType: "gather", skipReason: null, start, end: start } as never],
+      preloadStart: null,
+      byMove: new Map([["g", new Map([["guitar", "carA"]])]]),
+      home: new Map(),
+    });
+    expect(moves).toEqual([{ bundleId: "guitar", at: start, to: { type: "car", carId: "carA" }, eventId: "e", note: "Otthonról hozza" }]);
+  });
+});

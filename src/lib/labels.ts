@@ -3,6 +3,7 @@ export const travelModeLabel = {
   TRANSIT: "Tömegközlekedés",
   BICYCLE: "Bicikli",
   WALK: "Gyalog",
+  TWO_WHEELER: "Motor",
 } as const;
 
 export const roleLabel = {

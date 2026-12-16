@@ -1,6 +1,6 @@
 import "server-only";
 import { getSettings } from "./settings";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { eventMoves, loadTime, locFromRow, locToRow, locationAt, sameLoc, type Loc } from "./gear";
 import { carriesGear, computeTimeline, type ComputedStep } from "./timeline";
@@ -44,6 +44,44 @@ export async function moveAssignments(eventId: string) {
     out.get(r.stepId)!.set(r.bundleId, r.carId);
   }
   return out;
+}
+
+/**
+ * Gyülekezés: each car carries the belongings its riders keep at home (they load them when they
+ * get in). Kept as the gathering step's gear rows, rebuilt from the seats on every recompute.
+ * With a gear list only listed things come along; things inside a container travel with it.
+ */
+export async function syncGatherHomeGear(eventId: string, steps: { id: string; moveType: string | null; skipReason: unknown }[]) {
+  const gatherIds = steps.filter((s) => s.moveType === "gather").map((s) => s.id);
+  if (!gatherIds.length) return;
+  const [cars, seats, homeGear, needs, contents] = await Promise.all([
+    db.select().from(schema.eventCar).where(inArray(schema.eventCar.stepId, gatherIds)),
+    db
+      .select({ eventCarId: schema.eventSeat.eventCarId, personId: schema.eventSeat.personId })
+      .from(schema.eventSeat)
+      .innerJoin(schema.eventCar, eq(schema.eventSeat.eventCarId, schema.eventCar.id))
+      .where(inArray(schema.eventCar.stepId, gatherIds)),
+    db
+      .select({ id: schema.bundle.id, personId: schema.bundle.homePersonId })
+      .from(schema.bundle)
+      .where(eq(schema.bundle.home, "person_home")),
+    db.select({ bundleId: schema.eventNeed.bundleId }).from(schema.eventNeed).where(eq(schema.eventNeed.eventId, eventId)),
+    gearContents(),
+  ]);
+  const needed = new Set(needs.map((n) => n.bundleId));
+  const wanted = (id: string) =>
+    !needed.size || needed.has(id) || (contents.byContainer.get(id) ?? []).some((i) => needed.has(i));
+  const rows: { eventId: string; stepId: string; bundleId: string; eventCarId: string }[] = [];
+  for (const c of cars) {
+    const riders = new Set([c.driverId, ...seats.filter((x) => x.eventCarId === c.id).map((x) => x.personId)].filter(Boolean) as string[]);
+    for (const b of homeGear) {
+      if (!b.personId || !riders.has(b.personId)) continue;
+      if (contents.byItem.has(b.id)) continue; // travels inside its container
+      if (wanted(b.id)) rows.push({ eventId, stepId: c.stepId, bundleId: b.id, eventCarId: c.id });
+    }
+  }
+  await db.delete(schema.eventBundle).where(inArray(schema.eventBundle.stepId, gatherIds));
+  if (rows.length) await db.insert(schema.eventBundle).values(rows).onConflictDoNothing();
 }
 
 /** Replace the event's generated moves with ones matching its current timeline and boards. */

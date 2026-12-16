@@ -1,0 +1,1 @@
+ALTER TYPE "public"."travel_mode" ADD VALUE IF NOT EXISTS 'TWO_WHEELER';

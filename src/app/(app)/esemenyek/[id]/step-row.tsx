@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, Pin, PinOff, Trash2 } from "lucide-react";
-import { ActionForm, Field, NativeSelect } from "@/components/form";
+import { Field, NativeSelect } from "@/components/form";
+import { AutoSaveForm } from "@/components/autosave-form";
 import { AddressInput } from "@/components/address-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,12 +24,13 @@ function StepEditForm({ step }: { step: ComputedStep }) {
   const isShow = step.kind === "show";
   const band = step.moveType === "band";
   const move = step.kind === "move";
-  // Getting there / going home: always people-only and timed from the settings, so only the time and "skip" are editable.
+  // Getting there / going home: always people-only and timed from the settings, so only the time is editable.
   const homes = move && !band;
   const usesCustom = move && (step.moveFrom === "custom" || step.moveTo === "custom");
   return (
     <div className="flex flex-col gap-3 px-3 py-3">
-      <ActionForm action={updateStep}>
+      {/* Saves by itself: choices at once, typing after a short pause. */}
+      <AutoSaveForm action={updateStep}>
         <input type="hidden" name="id" value={step.id} />
         <input type="hidden" name="shownTime" value={shown} />
         <input type="hidden" name="computedStart" value={step.start?.toISOString() ?? ""} />
@@ -89,13 +91,7 @@ function StepEditForm({ step }: { step: ComputedStep }) {
             />
           </Field>
         )}
-        {!isShow && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="skipped" defaultChecked={step.skipped} className="size-4" />
-            Kihagyás ezen a napon
-          </label>
-        )}
-      </ActionForm>
+      </AutoSaveForm>
       <div className="flex gap-2">
         {step.pinnedAt && (
           <form action={unpinStep}>
@@ -176,9 +172,6 @@ export function StepCard({
         <span className={cn("font-mono text-base font-semibold tabular-nums", skipped && "text-muted-foreground line-through", isShow && !skipped && a.text)}>
           {step.start ? formatTime(step.start) : "–"}
         </span>
-        {step.end && !skipped && step.effectiveMin > 0 && (
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">–{formatTime(step.end)}</span>
-        )}
       </span>
       <span className={cn(NODE_COL, "pt-2")} aria-hidden>
         <span className="rounded-full bg-background">

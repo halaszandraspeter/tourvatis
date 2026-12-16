@@ -89,6 +89,15 @@ export function eventMoves(e: EventGearInput): Move[] {
       }
       continue;
     }
+    // Getting there: people bring their home belongings in the car they ride in.
+    if (step.moveType === "gather") {
+      if (!cars?.size || !step.start) continue;
+      for (const [bundleId, carId] of cars) {
+        moves.push({ bundleId, at: step.start, to: { type: "car", carId }, eventId: e.eventId, note: "Otthonról hozza" });
+        inCar.set(bundleId, carId);
+      }
+      continue;
+    }
     if (!cars?.size || !carriesGear(step)) continue;
     const load = loadAt(e.steps, step, e.preloadStart);
     if (load) {

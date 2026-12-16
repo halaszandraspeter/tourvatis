@@ -55,7 +55,7 @@ function cacheKey(r: RouteRequest) {
 
 /** Fake provider for local development and tests: straight-line distance × detour factor at a fixed speed. */
 function fakeRoute(r: RouteRequest): RouteResult {
-  const kmh = { DRIVE: 70, TRANSIT: 35, BICYCLE: 15, WALK: 5 }[r.mode];
+  const kmh = { DRIVE: 70, TRANSIT: 35, BICYCLE: 15, WALK: 5, TWO_WHEELER: 65 }[r.mode];
   const wps = r.waypoints ?? [];
   const order = wps.map((_, i) => i); // the fake provider never reorders
   const pts = [r.origin, ...order.map((i) => wps[i]), r.destination];
@@ -114,7 +114,7 @@ async function callGoogle(r: RouteRequest, withTime: boolean): Promise<RouteResu
       body.departureTime = r.departAt.toISOString();
     }
   }
-  if (r.mode === "DRIVE") body.routingPreference = body.departureTime ? "TRAFFIC_AWARE" : "TRAFFIC_UNAWARE";
+  if (r.mode === "DRIVE" || r.mode === "TWO_WHEELER") body.routingPreference = body.departureTime ? "TRAFFIC_AWARE" : "TRAFFIC_UNAWARE";
   if (r.mode === "DRIVE" && r.optimizeOrder && (r.waypoints?.length ?? 0) > 1) body.optimizeWaypointOrder = true;
 
   const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {

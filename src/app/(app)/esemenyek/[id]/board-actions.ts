@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { logChange, requireAuth } from "@/lib/session";
 import { recomputeEvent } from "@/lib/recompute";
-import { stopLabel } from "@/lib/labels";
+import { stopLabel, travelModeLabel, travelModes } from "@/lib/labels";
 import { copyMove, removePersonFromMove, sourceMove } from "@/lib/board";
 import { autoAssignForCar } from "@/lib/gear-server";
 import { moveType } from "@/lib/timeline";
@@ -41,6 +41,8 @@ const Op = z.discriminatedUnion("op", [
   z.object({ op: z.literal("clearMove"), stepId: z.uuid() }),
   /** the move was opened: from now on it is edited on its own */
   z.object({ op: z.literal("own"), stepId: z.uuid() }),
+  /** How someone travels on their own on this event (walk, bike, transit…). */
+  z.object({ op: z.literal("setMode"), stepId: z.uuid(), personId: z.uuid(), mode: z.enum(travelModes) }),
 ]);
 export type BoardOp = z.input<typeof Op>;
 
@@ -115,6 +117,21 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
   let touchedCar: string | null = null;
 
   switch (op.op) {
+    case "setMode": {
+      await db
+        .update(schema.eventPerson)
+        .set({ travelMode: op.mode })
+        .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
+      await recomputeEvent(eventId);
+      const [[ev], [p]] = await Promise.all([
+        db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId)),
+        db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, op.personId)),
+      ]);
+      await logChange("event", eventId, `${ev?.title ?? ""} · ${p?.name ?? "?"}: ${travelModeLabel[op.mode]}`);
+      revalidatePath(`/esemenyek/${eventId}`);
+      revalidatePath("/");
+      return {};
+    }
     case "own": {
       if (step.manifestOwn) return {};
       await db.update(schema.eventStep).set({ manifestOwn: true }).where(eq(schema.eventStep.id, stepId));

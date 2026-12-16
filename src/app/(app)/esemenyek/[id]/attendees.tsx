@@ -1,4 +1,4 @@
-import { Bike, Car, Footprints, TramFront, UserPlus } from "lucide-react";
+import { Car, UserPlus } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { ACCENTS } from "@/lib/colors";
 import { Users } from "lucide-react";
@@ -9,12 +9,13 @@ import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { Attendee } from "@/lib/events";
 import { hasGoogleKey } from "@/lib/google";
-import { roleLabel, travelModeLabel, travelModes, type TravelMode } from "@/lib/labels";
+import { roleLabel, travelModeLabel, travelModes } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { addAttendee, updateAttendee } from "../actions";
 
-export const modeIcon: Record<TravelMode, typeof Car> = { DRIVE: Car, TRANSIT: TramFront, BICYCLE: Bike, WALK: Footprints };
+export { modeIcon } from "@/components/travel-mode";
+import { modeIcon } from "@/components/travel-mode";
 
 export function AttendeeList({
   eventId,
