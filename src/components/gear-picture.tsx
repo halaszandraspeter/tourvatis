@@ -44,7 +44,7 @@ export function GearPicture({
       {/* Corner labels have square outer corners: the picture's own clip rounds them, so their
           edges meet the picture's edge exactly. */}
       {showKind && (
-        <span className="absolute top-0 left-0 rounded-br-lg bg-black/75 px-3 py-1 text-sm font-medium text-white">{gearKindLabel[kind]}</span>
+        <span className="absolute top-0 left-0 rounded-br-xl bg-black/75 px-5 py-2.5 text-xl font-semibold text-white">{gearKindLabel[kind]}</span>
       )}
       {size && <SizeBadge size={size} big={big} corner />}
       {/* The frame is drawn on top of everything, so it also covers the anti-aliased edge. */}

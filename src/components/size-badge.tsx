@@ -9,6 +9,14 @@ const STYLE: Record<BundleSize, string> = {
   xlarge: "border-rose-400 bg-rose-100 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200",
 };
 
+/** On a photo: same colours, a little less see-through so it stays readable on light pictures. */
+const ON_PICTURE: Record<BundleSize, string> = {
+  small: "bg-teal-50/85 dark:bg-teal-950/75",
+  medium: "bg-amber-50/85 dark:bg-amber-950/75",
+  large: "bg-orange-100/85 dark:bg-orange-950/75",
+  xlarge: "bg-rose-100/85 dark:bg-rose-950/75",
+};
+
 /**
  * S / M / L / XL marker, always a square; the full word is in the tooltip and for screen
  * readers. `corner` sits in a picture's bottom-right corner: square-cornered there (the
@@ -33,10 +41,11 @@ export function SizeBadge({
       data-size={size}
       className={cn(
         "inline-flex aspect-square shrink-0 items-center justify-center rounded border font-mono leading-none font-semibold",
-        big ? "size-9 rounded-md text-sm" : corner ? "size-6 text-[11px]" : cn("size-5", size === "xlarge" ? "text-[9px]" : "text-[11px]"),
+        big ? "size-14 text-xl" : corner ? "size-6 text-[11px]" : cn("size-5", size === "xlarge" ? "text-[9px]" : "text-[11px]"),
         STYLE[size],
+        corner && ON_PICTURE[size],
         corner && "absolute right-0 bottom-0 rounded-none border-0 border-t border-l",
-        corner && (big ? "rounded-tl-lg" : "rounded-tl-md"),
+        corner && (big ? "rounded-tl-xl" : "rounded-tl-md"),
         className,
       )}
     >

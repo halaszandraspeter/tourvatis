@@ -108,25 +108,25 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed bg-muted/40 text-muted-foreground hover:bg-muted"
+          className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed bg-muted/40 text-muted-foreground hover:bg-muted"
           aria-label={preview ? "Kép cseréje" : "Kép hozzáadása"}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- local preview / own route */}
-          {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-7" />}
+          {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-10" />}
         </button>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="icon-lg" className="size-11" onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
+          <Button type="button" variant="outline" size="icon-lg" className="size-14 [&_svg]:size-6" onClick={() => fileRef.current?.click()} aria-label={preview ? "Csere" : "Kép választása"} title={preview ? "Csere" : "Kép választása"} data-testid="picture-choose">
             <ImagePlus />
           </Button>
           <Button
             type="button"
             variant="outline"
             size="icon-lg"
-            className="size-11"
+            className="size-14 [&_svg]:size-6"
             disabled={!preview}
             aria-label="Kivágás igazítása"
             title="Kivágás igazítása"
@@ -148,7 +148,7 @@ export function PictureInput({ pictureId, label = "Kép (opcionális)" }: { pict
             type="button"
             variant="outline"
             size="icon-lg"
-            className="size-11 text-destructive hover:text-destructive"
+            className="size-14 text-destructive hover:text-destructive [&_svg]:size-6"
             disabled={!preview}
             aria-label="Eltávolítás"
             title="Eltávolítás"
