@@ -42,7 +42,7 @@ export function ContainerContents({
       ) : (
         <ul className="flex flex-col gap-2" data-testid="contents">
           {contents.map((it) => (
-            <li key={it.id} className="flex items-center gap-3 rounded-xl border p-2 pr-1">
+            <li key={it.id} className="relative flex items-center gap-3 rounded-xl border p-2 pr-10">
               <Link href={`/cuccok/${it.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
                 <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="lg" className="rounded-lg" />
                 <span className="flex min-w-0 flex-col gap-1">
@@ -55,8 +55,9 @@ export function ContainerContents({
               </Link>
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 size="icon-sm"
+                className="absolute top-1.5 right-1.5 rounded-full shadow-sm"
                 aria-label={`${it.name} kivétele`}
                 disabled={pending}
                 onClick={() => start(() => removeFromContainer(containerId, it.id))}
@@ -102,7 +103,7 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
       ) : (
         <ul className="flex flex-col gap-2" data-testid="containers">
           {containers.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 rounded-xl border p-2 pr-1">
+            <li key={c.id} className="relative flex items-center gap-3 rounded-xl border p-2 pr-10">
               <Link href={`/cuccok/${c.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:bg-muted/50">
                 <Avatar kind="container" name={c.name} pictureId={c.pictureId} size="lg" className="rounded-lg" />
                 <span className="flex min-w-0 flex-col gap-1">
@@ -112,8 +113,9 @@ export function ItemContainers({ itemId, containers, candidates }: { itemId: str
               </Link>
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 size="icon-sm"
+                className="absolute top-1.5 right-1.5 rounded-full shadow-sm"
                 aria-label={`Kivétel ebből: ${c.name}`}
                 disabled={pending}
                 onClick={() => start(() => removeFromContainer(c.id, itemId))}

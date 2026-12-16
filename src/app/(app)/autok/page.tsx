@@ -25,14 +25,15 @@ export default async function CarsPage() {
             <ListRow
               key={car.id}
               href={`/autok/${car.id}`}
-              leading={<Avatar kind="car" name={car.plate} pictureId={car.pictureId} color={colors.get(car.id)} size="md" />}
+              leading={<Avatar kind="car" name={car.plate} pictureId={car.pictureId} color={colors.get(car.id)} size="lg" className="rounded-lg" />}
               title={
                 <span className={cn("rounded px-1.5 font-mono tracking-wide", ACCENTS[colors.get(car.id) ?? "slate"].soft, ACCENTS[colors.get(car.id) ?? "slate"].text)}>
                   {car.plate}
                 </span>
               }
               meta={
-                <span className="flex flex-col gap-1">
+                // Indented like the plate's text inside its coloured background.
+                <span className="flex flex-col gap-1 pl-1.5">
                   <span className="truncate">{[owner, car.model].filter(Boolean).join(" · ")}</span>
                   <SeatDots seats={car.seats} trunk={car.trunkSlots} color={colors.get(car.id) ?? "slate"} />
                 </span>

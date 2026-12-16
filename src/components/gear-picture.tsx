@@ -1,19 +1,12 @@
 import { Briefcase, Package } from "lucide-react";
 import type { BundleSize, GearKind } from "@/db/schema";
-import { bundleSizeLabel, bundleSizeShort, gearKindLabel } from "@/lib/labels";
-
-/** Solid size colours for the picture corner (same hues as the small size badges). */
-const SIZE_CORNER: Record<BundleSize, string> = {
-  small: "bg-teal-600 text-white",
-  medium: "bg-amber-400 text-amber-950",
-  large: "bg-orange-600 text-white",
-  xlarge: "bg-rose-600 text-white",
-};
+import { gearKindLabel } from "@/lib/labels";
+import { SizeBadge } from "@/components/size-badge";
 import { cn } from "@/lib/utils";
 
 /**
- * A cucc's picture with its type ("Csomag" / "Tárgy") in the top-left corner and its size in
- * the bottom-right, both on a solid backing so they stay readable on any photo.
+ * A cucc's square picture with its size in the bottom-right corner (and optionally its type,
+ * "Csomag" / "Tárgy", top left).
  */
 export function GearPicture({
   pictureId,
@@ -21,6 +14,7 @@ export function GearPicture({
   kind,
   size,
   big,
+  showKind,
   className,
 }: {
   pictureId: string | null;
@@ -29,12 +23,14 @@ export function GearPicture({
   size: BundleSize | null;
   /** full-width page header instead of a list thumbnail */
   big?: boolean;
+  /** show "Csomag" / "Tárgy" on the picture */
+  showKind?: boolean;
   className?: string;
 }) {
   const Icon = kind === "container" ? Briefcase : Package;
   return (
     <div
-      className={cn("relative shrink-0 overflow-hidden border border-amber-500/30 bg-amber-500/10", big ? "aspect-[4/3] w-full rounded-xl" : "size-20 rounded-lg", className)}
+      className={cn("relative shrink-0 overflow-hidden border border-amber-500/30 bg-amber-500/10", big ? "aspect-square w-full rounded-xl" : "size-20 rounded-lg", className)}
       data-testid={big ? "gear-picture" : undefined}
     >
       {pictureId ? (
@@ -45,28 +41,11 @@ export function GearPicture({
           <Icon className={big ? "size-20" : "size-8"} />
         </span>
       )}
-      <span
-        className={cn(
-          "absolute top-0 left-0 bg-black/75 font-medium text-white",
-          big ? "rounded-tl-xl rounded-br-xl px-3 py-1 text-sm" : "rounded-tl-lg rounded-br-lg px-1.5 py-0.5 text-[10px] leading-none",
-        )}
-      >
-        {gearKindLabel[kind]}
-      </span>
-      {size && (
-        <span
-          className={cn(
-            "absolute right-0 bottom-0 font-mono font-bold",
-            SIZE_CORNER[size],
-            big ? "rounded-tl-xl rounded-br-xl px-3.5 py-1.5 text-lg" : "rounded-tl-lg rounded-br-lg px-2 py-0.5 text-xs",
-          )}
-          title={bundleSizeLabel[size]}
-          aria-label={`Méret: ${bundleSizeLabel[size]}`}
-          data-testid="size-corner"
-        >
-          {bundleSizeShort[size]}
-        </span>
+      {/* Overlays sit a little inside the edge, so no sliver of the photo shows around rounded corners. */}
+      {showKind && (
+        <span className="absolute top-2.5 left-2.5 rounded-md bg-black/75 px-2.5 py-1 text-sm font-medium text-white">{gearKindLabel[kind]}</span>
       )}
+      {size && <SizeBadge size={size} big={big} className={cn("absolute shadow-sm", big ? "right-2.5 bottom-2.5" : "right-1.5 bottom-1.5")} />}
     </div>
   );
 }

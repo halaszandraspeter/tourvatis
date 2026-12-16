@@ -7,8 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { PictureInput } from "@/components/picture-input";
 import { saveCar } from "./actions";
 
-const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-const TRUNK = Array.from({ length: 13 }, (_, i) => i / 2); // 0 … 6 in halves
+const SEATS = [2, 3, 4, 5, 6, 7, 8, 9];
+const TRUNK = Array.from({ length: 10 }, (_, i) => 1.5 + i / 2); // 1,5 … 6 in halves
 
 export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.ReactNode; car?: Car; defaultOwnerId?: string }) {
   const members = await db
@@ -50,7 +50,7 @@ export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.R
         >
           <NativeSelect id="trunkSlots" name="trunkSlots" defaultValue={String(car?.trunkSlots ?? 2)} className="h-10">
             {TRUNK.map((n) => (
-              <option key={n} value={n}>{n === 0 ? "nincs" : `${n.toLocaleString("hu-HU")} ülésnyi`}</option>
+              <option key={n} value={n}>{`${n.toLocaleString("hu-HU")} ülésnyi`}</option>
             ))}
           </NativeSelect>
         </Field>

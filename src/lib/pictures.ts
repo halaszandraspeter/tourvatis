@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 const DATA_URL = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/;
-/** The browser resizes to 320px, so anything near this is not one of ours. */
+/** The browser crops and resizes to 512px, so anything near this is not one of ours. */
 const MAX_BASE64 = 400_000;
 
 /**

@@ -87,8 +87,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
         </Modal>
       </PageHeader>
       <div className="-mt-2 mb-4 flex flex-col gap-2">
-        <GearPicture big pictureId={bundle.pictureId} name={bundle.name} kind={bundle.kind} size={bundle.size} />
-        {!isContainer && myContainers.length > 0 && <p className="text-sm text-muted-foreground">csomagban: {containerNames(id)}</p>}
+        <GearPicture big showKind pictureId={bundle.pictureId} name={bundle.name} kind={bundle.kind} size={bundle.size} />
         {bundle.notes && <p className="text-sm text-foreground/80">{bundle.notes}</p>}
       </div>
 
