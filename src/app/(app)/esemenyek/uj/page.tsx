@@ -7,14 +7,18 @@ import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
 import { daysAgo, formatDateTime, toLocalInput } from "@/lib/time";
 import { createEvent } from "../actions";
+import { ChoiceSheet } from "@/components/choice-sheet";
+import { LayoutList, Package } from "lucide-react";
+import { shortAddress } from "@/lib/labels";
+import { VenuePicker } from "./venue-picker";
 
 export default async function NewEventPage({ searchParams }: PageProps<"/esemenyek/uj">) {
-  const { from } = await searchParams;
+  const { from, venue } = await searchParams;
   const since = daysAgo(30);
   const [templates, gearTemplates, venues, recent] = await Promise.all([
     db.select({ id: schema.template.id, name: schema.template.name }).from(schema.template).orderBy(asc(schema.template.name)),
     db.select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name }).from(schema.gearTemplate).orderBy(asc(schema.gearTemplate.name)),
-    db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
+    db.select({ id: schema.venue.id, name: schema.venue.name, address: schema.venue.address }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
       .select({ id: schema.event.id, title: schema.event.title, showStart: schema.event.showStart })
       .from(schema.event)
@@ -31,13 +35,11 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
       <PageHeader title="Új esemény" back="/esemenyek" />
       {(
         <ActionForm action={createEvent} submitLabel="Létrehozás">
-          <Field label="Helyszín" htmlFor="venueId" hint={<Link href="/helyszinek/uj" className="underline">Új helyszín felvétele</Link>}>
-            <NativeSelect id="venueId" name="venueId" defaultValue="">
-              <option value="">– még nincs –</option>
-              {venues.map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-            </NativeSelect>
+          <Field label="Helyszín" htmlFor="venueId">
+            <VenuePicker
+              venues={venues.map((v) => ({ id: v.id, name: v.name, sub: v.address ? shortAddress(v.address) : null }))}
+              defaultValue={typeof venue === "string" && venues.some((v) => v.id === venue) ? venue : ""}
+            />
           </Field>
           <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
             <DateTime24 id="showStart" name="showStart" defaultValue={suggested} required />
@@ -51,12 +53,17 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
               )
             }
           >
-            <NativeSelect id="templateId" name="templateId" defaultValue={templates[0]?.id ?? ""}>
-              <option value="">– nincs (csak a koncert) –</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </NativeSelect>
+            <ChoiceSheet
+              name="templateId"
+              id="templateId"
+              title="Menetrend sablon"
+              testId="template"
+              defaultValue={templates[0]?.id ?? ""}
+              choices={[
+                { value: "", label: "Nincs (csak a koncert)", icon: <LayoutList className="size-5 shrink-0 text-muted-foreground" aria-hidden /> },
+                ...templates.map((t) => ({ value: t.id, label: t.name, icon: <LayoutList className="size-5 shrink-0 text-primary" aria-hidden /> })),
+              ]}
+            />
           </Field>
           <Field
             label="Cucc sablon (opcionális)"
@@ -67,12 +74,17 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
               )
             }
           >
-            <NativeSelect id="gearTemplateId" name="gearTemplateId" defaultValue={gearTemplates[0]?.id ?? ""}>
-              <option value="">– nincs (minden cucc) –</option>
-              {gearTemplates.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </NativeSelect>
+            <ChoiceSheet
+              name="gearTemplateId"
+              id="gearTemplateId"
+              title="Cucc sablon"
+              testId="gear-template"
+              defaultValue={gearTemplates[0]?.id ?? ""}
+              choices={[
+                { value: "", label: "Nincs (minden cucc)", icon: <Package className="size-5 shrink-0 text-muted-foreground" aria-hidden /> },
+                ...gearTemplates.map((t) => ({ value: t.id, label: t.name, icon: <Package className="size-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden /> })),
+              ]}
+            />
           </Field>
           {recent.length > 0 && (
             <Field

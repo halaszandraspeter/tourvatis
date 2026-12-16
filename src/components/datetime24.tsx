@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { Clock } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { DialogFrame } from "@/components/modal";
+import { useDialog } from "@/components/use-dialog";
 import { normalizeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +52,85 @@ export function Time24({
   );
 }
 
+const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+
+/**
+ * 24-hour time chosen by tapping: hours and minutes (5-minute steps) as grids in a popup, so a
+ * wrong format can't be typed. An existing odd minute (e.g. 20:07) is kept until changed.
+ */
+export function TimePicker({ value, onChange, testId }: { value: string; onChange: (v: string) => void; testId?: string }) {
+  const dialog = useDialog();
+  const { open, close } = dialog;
+  const [h, m] = value ? value.split(":") : ["", ""];
+  const [hour, setHour] = useState(h);
+  const [minute, setMinute] = useState(m);
+  const cell = (on: boolean) =>
+    cn("flex h-11 items-center justify-center rounded-lg border font-mono text-base tabular-nums", on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted");
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setHour(h);
+          setMinute(m);
+          open();
+        }}
+        className="flex h-10 w-28 items-center justify-center gap-2 rounded-lg border font-mono text-base tabular-nums hover:bg-muted/50 dark:bg-input/30"
+        aria-label={value ? `Időpont: ${value}` : "Időpont választása"}
+        data-testid={testId}
+      >
+        <Clock className="size-4 text-muted-foreground" aria-hidden />
+        {value || "ÓÓ:PP"}
+      </button>
+      <DialogFrame dialog={dialog} title="Időpont" testId={testId ? `${testId}-sheet` : undefined}>
+        <div data-scroll className="flex max-h-[65vh] flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+          <div className="text-center font-mono text-4xl font-semibold tabular-nums" aria-live="polite">
+            {hour || "––"}:{minute || "––"}
+          </div>
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Óra</div>
+            <div className="grid grid-cols-6 gap-1.5">
+              {HOURS.map((x) => (
+                <button key={x} type="button" className={cell(x === hour)} onClick={() => setHour(x)} data-hour={x}>
+                  {x}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Perc</div>
+            <div className="grid grid-cols-6 gap-1.5">
+              {MINUTES.map((x) => (
+                <button key={x} type="button" className={cell(x === minute)} onClick={() => setMinute(x)} data-minute={x}>
+                  {x}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 border-t px-4 py-3">
+          <Button type="button" variant="ghost" size="lg" onClick={() => close()}>
+            Mégse
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            disabled={!hour || !minute}
+            data-testid={testId ? `${testId}-ok` : undefined}
+            onClick={() => {
+              onChange(`${hour}:${minute}`);
+              close();
+            }}
+          >
+            Kész
+          </Button>
+        </div>
+      </DialogFrame>
+    </>
+  );
+}
+
 /** Date + 24-hour time, posted as one "YYYY-MM-DDTHH:MM" field named `name`. */
 export function DateTime24({
   name,
@@ -72,10 +155,10 @@ export function DateTime24({
         value={date}
         required={required}
         onChange={(e) => setDate(e.target.value)}
-        className="flex-1"
+        className="h-10 flex-1"
         aria-label="Dátum"
       />
-      <Time24 defaultValue={time} onValue={setTime} className="w-24" />
+      <TimePicker value={time} onChange={setTime} testId={id ? `${id}-time` : "time"} />
       <input type="hidden" name={name} value={value} />
     </div>
   );

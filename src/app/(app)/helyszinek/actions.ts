@@ -30,6 +30,12 @@ export async function saveVenue(_prev: ActionResult, fd: FormData): Promise<Acti
   } else {
     const [v] = await db.insert(schema.venue).values(values).returning({ id: schema.venue.id });
     await logChange("venue", v.id, `Új helyszín: ${values.name}`);
+    // Created from the new-event page: go back there with the new venue selected.
+    const next = String(fd.get("next") ?? "");
+    if (next === "/esemenyek/uj") {
+      revalidatePath("/helyszinek");
+      redirect(`/esemenyek/uj?venue=${v.id}`);
+    }
   }
   revalidatePath("/helyszinek");
   redirect("/helyszinek");
