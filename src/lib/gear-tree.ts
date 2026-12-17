@@ -40,3 +40,18 @@ export function duplicateItems(selected: Iterable<string>, contents: Contents): 
 /** True when one of the item's containers is in `ids` (so the item travels inside it). */
 export const insideAny = (itemId: string, ids: Set<string>, contents: Contents) =>
   (contents.byItem.get(itemId) ?? []).some((c) => ids.has(c));
+
+/**
+ * A container's items for display: identical ones (same name, and no picture or the same
+ * picture) become one entry with how many there are. Keeps the first one's place and data.
+ */
+export function groupSame<T extends { name: string; pictureId?: string | null }>(items: T[]): { item: T; count: number }[] {
+  const groups = new Map<string, { item: T; count: number }>();
+  for (const it of items) {
+    const key = `${it.name.trim().toLocaleLowerCase("hu")}\u0000${it.pictureId ?? ""}`;
+    const g = groups.get(key);
+    if (g) g.count++;
+    else groups.set(key, { item: it, count: 1 });
+  }
+  return [...groups.values()];
+}

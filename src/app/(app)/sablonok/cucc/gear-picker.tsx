@@ -6,7 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { cn } from "@/lib/utils";
 import type { BundleSize, GearKind } from "@/db/schema";
-import { buildContents, duplicateItems, type ContentRow } from "@/lib/gear-tree";
+import { buildContents, duplicateItems, groupSame, type ContentRow } from "@/lib/gear-tree";
 import { GearFilters, useGearFilter, type FilterGear } from "@/components/gear-filters";
 
 export type PickerGear = FilterGear & { id: string; kind: GearKind; size: BundleSize | null; pictureId: string | null };
@@ -34,15 +34,12 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
   const order = (a: PickerGear, b: PickerGear) => (f.sort === "nev" ? a.name.localeCompare(b.name, "hu") : bySizeThenName(a, b));
   const inside = (cid: string) => (contents.byContainer.get(cid) ?? []).flatMap((i) => byId.get(i) ?? []).sort(order);
   const containersOf = (iid: string) => (contents.byItem.get(iid) ?? []).filter((c) => byId.has(c));
-  const ofType = (g: PickerGear, t: "" | "container" | "item") => (t ? g.kind === t : g.kind === "container" || containersOf(g.id).length === 0);
+  // As on the gear page: "Mind" lists containers and items in no container.
+  const ofType = (g: { kind: GearKind; name: string } & Partial<PickerGear>, t: "" | "container" | "item") =>
+    t ? g.kind === t : g.kind === "container" || containersOf(g.id!).length === 0;
   // Without a type, a container is found by what's inside it too.
-  const found = (g: PickerGear) => f.hit(g) || (!f.tipus && g.kind === "container" && inside(g.id).some(f.hit));
+  const found = (g: Partial<PickerGear> & { name: string; kind: GearKind }) => f.hit(g) || (!f.tipus && g.kind === "container" && inside(g.id!).some(f.hit));
   const visible = (g: PickerGear) => ofType(g, f.tipus) && found(g) && f.placeAndOwner(g);
-  const counts = {
-    "": gear.filter((g) => ofType(g, "") && f.hit(g) && f.placeAndOwner(g)).length,
-    container: gear.filter((g) => ofType(g, "container") && f.hit(g) && f.placeAndOwner(g)).length,
-    item: gear.filter((g) => ofType(g, "item") && f.hit(g) && f.placeAndOwner(g)).length,
-  };
   const sorted = [...gear].sort(order);
   const nShown = sorted.filter(visible).length;
 
@@ -94,9 +91,14 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
         {/* What's in it, as on the gear page (only shown; items are picked under "Tárgyak"). */}
         {container && items.length > 0 && f.tipus !== "container" && (
           <span className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2.5" data-testid="inside">
-            {items.map((it) => (
+            {groupSame(items).map(({ item: it, count }) => (
               <span key={it.id} className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-sm">
                 <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="sm" className="rounded-full" /> {it.name}
+                {count > 1 && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${count} darab`} data-testid="same-count">
+                    {count} db
+                  </span>
+                )}
               </span>
             ))}
           </span>
@@ -108,7 +110,7 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
   if (!gear.length) return <p className="text-sm text-muted-foreground">Még nincs felvett cucc.</p>;
   return (
     <div className="flex flex-col gap-3">
-      <GearFilters f={f} gear={gear} people={people} counts={counts} withSort />
+      <GearFilters f={f} gear={gear} people={people} ofType={ofType} found={found} withSort />
       {dups.length > 0 && (
         <div role="alert" data-testid="dup-warning" className="flex gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

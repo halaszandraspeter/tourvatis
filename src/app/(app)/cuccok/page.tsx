@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { currentLocations, gearContents, locationNamer } from "@/lib/gear-server";
 import type { Loc } from "@/lib/gear";
 import { FilterBar } from "./filter-bar";
+import { groupSame } from "@/lib/gear-tree";
 
 /** ?hol= practice_room | car | person:<id> */
 const matches = (loc: Loc | undefined, hol: string | undefined) =>
@@ -158,13 +159,19 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
                 </Link>
                 {container && inside.length > 0 && tipus !== "container" && (
                   <ul className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2.5" data-testid="inside">
-                    {inside.map((it) => (
+                    {/* Identical items (same name, no / same picture) as one chip with how many. */}
+                    {groupSame(inside).map(({ item: it, count }) => (
                       <li key={it.id}>
                         <Link
                           href={`/cuccok/${it.id}`}
                           className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-base hover:bg-muted"
                         >
                           <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="md" className="rounded-full" /> {it.name}
+                          {count > 1 && (
+                            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${count} darab`} data-testid="same-count">
+                              {count} db
+                            </span>
+                          )}
                           {containerNames(it.id).length > 1 && (
                             <span className="text-xs text-amber-800 dark:text-amber-400" title={`Ezekben is: ${containerNames(it.id).join(", ")}`}>
                               · több csomagban

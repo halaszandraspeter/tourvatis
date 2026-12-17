@@ -15,6 +15,7 @@ import type { BundleSize } from "@/db/schema";
 import { ACCENTS, type AccentKey } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 import { needAction } from "../actions";
+import { groupSame } from "@/lib/gear-tree";
 
 type Need = {
   bundleId: string;
@@ -198,10 +199,15 @@ function NeedRow({ n, onRemove }: { n: Need; onRemove: () => void }) {
       )}
       {open && (
         <ul className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2.5" data-testid="need-inside">
-          {n.items.map((it) => (
+          {groupSame(n.items).map(({ item: it, count }) => (
             <li key={it.id}>
               <Link href={`/cuccok/${it.id}`} className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-base hover:bg-muted">
                 <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="md" className="rounded-full" /> {it.name}
+                {count > 1 && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${count} darab`} data-testid="same-count">
+                    {count} db
+                  </span>
+                )}
               </Link>
             </li>
           ))}

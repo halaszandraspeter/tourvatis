@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildContents, duplicateItems, insideAny } from "./gear-tree";
+import { buildContents, duplicateItems, groupSame, insideAny } from "./gear-tree";
 
 const contents = buildContents([
   { containerId: "drumcase", itemId: "pedal" },
@@ -48,5 +48,22 @@ describe("splitAddress", () => {
     expect(splitAddress("Fő utca 1, 1011 Budapest, Hungary")).toEqual({ city: "Budapest", street: "Fő utca 1" });
     expect(splitAddress("Miskolc")).toEqual({ city: "Miskolc", street: null });
     expect(splitAddress("Szentendre, Fő tér, 2000 Magyarország")).toEqual({ city: "Szentendre", street: "Fő tér" });
+  });
+});
+
+describe("groupSame", () => {
+  it("merges items with the same name and no / the same picture", () => {
+    const g = groupSame([
+      { name: "XLR kábel", pictureId: null },
+      { name: "Gitár", pictureId: "a" },
+      { name: "xlr kábel ", pictureId: null },
+      { name: "Gitár", pictureId: "b" },
+      { name: "Gitár", pictureId: "a" },
+    ]);
+    expect(g.map((x) => [x.item.name, x.item.pictureId, x.count])).toEqual([
+      ["XLR kábel", null, 2],
+      ["Gitár", "a", 2],
+      ["Gitár", "b", 1],
+    ]);
   });
 });
