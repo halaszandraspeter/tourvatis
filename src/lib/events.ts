@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { BundleSize, SeatStop } from "@/db/schema";
 import { accentKey, type AccentKey } from "./colors";
 import { loadCarColors } from "./car-colors";
-import { directSide, homeTime, ownWaysOf, statusFinder, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
+import { carAtHand, directSide, homeTime, ownWaysOf, statusFinder, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
 import { loadVehicles, startPoint } from "./recompute";
 import { getSettings } from "./settings";
 import { activeSteps, carriesGear, computeTimeline, outboundMove, returnMove, stepLabel, type ComputedStep, type MovePlace, type MoveType } from "./timeline";
@@ -255,15 +255,15 @@ export async function loadEvent(id: string) {
 
   const carInfo = new Map(allCars.map((c) => [c.car.id, c]));
   // Whose car came to the event (on any move getting there): it has to go home with them.
-  const carCame = new Set(
-    vehicles
-      .filter((v) => {
-        const st = timeline.steps.find((x) => x.id === v.stepId);
-        return v.carId && st && directSide(st, timeline.steps) === "there";
-      })
-      .map((v) => carInfo.get(v.carId!)?.car.ownerId)
-      .filter(Boolean),
-  );
+  const carCame = new Map<string, Set<string>>();
+  for (const v of vehicles) {
+    const st = timeline.steps.find((x) => x.id === v.stepId);
+    const owner = v.carId ? carInfo.get(v.carId)?.car.ownerId : null;
+    if (!owner || !st || directSide(st, timeline.steps) !== "there") continue;
+    carCame.set(owner, (carCame.get(owner) ?? new Set()).add(v.carId!));
+  }
+  /** their own car is where they are when the move starts (see moves.ts) */
+  const atHand = carAtHand(timeline.steps, vehicles, statusOf);
   const bundleById = new Map(allBundles.map((b) => [b.id, b]));
   const bundleOf = (bid: string): BoardBundle => {
     const b = bundleById.get(bid);
@@ -500,10 +500,11 @@ export async function loadEvent(id: string) {
           mode: status(a.person.id) === "own" ? ((a.ep.travelMode ?? a.person.travelMode) as TravelMode) : null,
           // Their own registered cars not used in this trip yet (offered as "with my car").
           ownCars: allCars
-            .filter((c) => c.car.ownerId === a.person.id && !usedCarIds.has(c.car.id))
+            .filter((c) => c.car.ownerId === a.person.id && !usedCarIds.has(c.car.id) && atHand(step.id, a.person.id, c.car.id))
             .map((c) => ({ carId: c.car.id, plate: c.car.plate, color: colors.get(c.car.id) ?? ("slate" as const) })),
           time: t,
-          carBound: side === "back" && carCame.has(a.person.id),
+          // Only while that car is where they are: left at the practice room, they ride back with the team.
+          carBound: side === "back" && [...(carCame.get(a.person.id) ?? [])].some((carId) => atHand(step.id, a.person.id, carId)),
         };
       }),
       directSide: side,

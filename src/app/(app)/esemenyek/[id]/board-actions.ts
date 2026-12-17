@@ -100,19 +100,49 @@ async function ownWayCovers(eventId: string, stepId: string) {
   return { side, at, moves: moves.filter((s) => (side === "there" ? at(s.id) <= at(stepId) : at(s.id) >= at(stepId))) };
 }
 
-/** Whether someone's car came to the event (on a move getting there): it has to go home with them. */
-async function carCame(eventId: string, personId: string) {
-  const all = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
-  const thereIds = all.filter((x) => x.kind === "move" && directSide({ id: x.id, moveType: moveType(x) }, all) === "there").map((x) => x.id);
-  if (!thereIds.length) return false;
-  const [came] = await db
-    .select({ id: schema.eventCar.id })
-    .from(schema.eventCar)
-    .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
-    .where(and(inArray(schema.eventCar.stepId, thereIds), eq(schema.car.ownerId, personId)))
-    .limit(1);
-  return Boolean(came);
+/**
+ * Going home on this move: whether someone's car came to the event and is here (it was on the
+ * move before). Then it goes home with them. Left at the practice room, they ride back with the team.
+ */
+async function carCame(eventId: string, personId: string, stepId: string) {
+  const all = (await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort))).filter(
+    (x) => x.kind === "move" && !x.skipped,
+  );
+  const i = all.findIndex((x) => x.id === stepId);
+  const prev = i > 0 ? all[i - 1] : null;
+  const thereIds = all.filter((x) => directSide({ id: x.id, moveType: moveType(x) }, all) === "there").map((x) => x.id);
+  if (!prev || !thereIds.length) return false;
+  const mine = (ids: string[]) =>
+    db
+      .select({ carId: schema.eventCar.carId })
+      .from(schema.eventCar)
+      .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
+      .where(and(inArray(schema.eventCar.stepId, ids), eq(schema.car.ownerId, personId)));
+  const came = new Set((await mine(thereIds)).map((c) => c.carId));
+  return (await mine([prev.id])).some((c) => c.carId && came.has(c.carId));
 }
+
+/**
+ * Whether someone's own car is where they are when this move starts (as carAtHand in moves.ts):
+ * at home before they've travelled, after that only if it was on the move before.
+ */
+async function carHere(eventId: string, stepId: string, personId: string, carId: string) {
+  const all = (await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort))).filter(
+    (x) => x.kind === "move" && !x.skipped,
+  );
+  const i = all.findIndex((x) => x.id === stepId);
+  if (i <= 0) return true;
+  const earlier = all.slice(0, i).map((x) => x.id);
+  const cars = await db.select().from(schema.eventCar).where(inArray(schema.eventCar.stepId, earlier));
+  const seats = cars.length
+    ? await db.select({ eventCarId: schema.eventSeat.eventCarId }).from(schema.eventSeat).where(and(inArray(schema.eventSeat.eventCarId, cars.map((c) => c.id)), eq(schema.eventSeat.personId, personId)))
+    : [];
+  const [ep] = await db.select().from(schema.eventPerson).where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, personId)));
+  const travelled = cars.some((c) => c.driverId === personId) || seats.length > 0 || Boolean(ep?.thereStepId && earlier.includes(ep.thereStepId));
+  if (!travelled) return true;
+  return cars.some((c) => c.stepId === earlier.at(-1) && c.carId === carId);
+}
+const NOT_HERE = "Az autója nincs ott: korábban más vitte, vagy nélküle ment.";
 
 /** Put into a car by hand: a thing left at home ("Otthonról hozzák") comes after all. */
 async function bringAnyway(eventId: string, bundleIds: string[]) {
@@ -292,7 +322,8 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         return finishPersonOnly(eventId, `${name}: még nincs eldöntve`);
       }
       // Their car came to the event: it goes home with them, not on foot / by bike / by bus.
-      if (side === "back" && !op.how.startsWith("car:") && (await carCame(eventId, op.personId))) {
+      if (op.how.startsWith("car:") && !(await carHere(eventId, stepId, op.personId, op.how.slice(4)))) return { error: NOT_HERE };
+      if (side === "back" && !op.how.startsWith("car:") && (await carCame(eventId, op.personId, stepId))) {
         return { error: `${name} autója az eseményen van: haza is azzal megy.` };
       }
       // Off every car of the moves this covers (and any own way chosen elsewhere on this side).
@@ -357,6 +388,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       if (what === "car") {
         const [carInfo] = await db.select().from(schema.car).where(eq(schema.car.id, pickId));
         if (!carInfo) return { error: "Ismeretlen autó" };
+        if (!(await carHere(eventId, stepId, carInfo.ownerId, carInfo.id))) return { error: NOT_HERE };
         // Owner drives by default, if they come to this event.
         const [owner] = await db
           .select()
@@ -406,7 +438,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       const r = await carRow(op.eventCarId);
       if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
       // Going home, someone whose car came to the event rides in that car, not in another one.
-      if (r.ownerId !== op.personId && (await ownWayCovers(eventId, stepId)).side === "back" && (await carCame(eventId, op.personId))) {
+      if (r.ownerId !== op.personId && (await ownWayCovers(eventId, stepId)).side === "back" && (await carCame(eventId, op.personId, stepId))) {
         return { error: `${name} autója az eseményen van: haza is azzal megy.` };
       }
       touchedCar = op.eventCarId;

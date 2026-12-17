@@ -120,6 +120,30 @@ export function ownWaysOf(
   return { personId: p.personId, thereStepId: real(p.thereStepId), backStepId: real(p.backStepId) };
 }
 
+/**
+ * Whether someone's own car is where they are when a move starts: before they've travelled at all
+ * it's at home with them; after that only if it came along on the move before (someone who was
+ * taken somewhere, or went their own way without it, left it behind).
+ */
+export function carAtHand(
+  steps: Pick<ComputedStep, "id" | "kind" | "skipReason" | "moveType">[],
+  vehicles: Pick<PlanVehicle, "stepId" | "carId" | "driverId" | "seats">[],
+  statusOf: (step: Pick<ComputedStep, "id" | "moveType">, personId: string) => MoveStatus,
+) {
+  const moves = steps.filter((s) => s.kind === "move" && s.skipReason === null);
+  const rides = (stepId: string, personId: string) =>
+    vehicles.some((v) => v.stepId === stepId && (v.driverId === personId || v.seats.some((x) => x.personId === personId)));
+  return (stepId: string, personId: string, carId: string) => {
+    const i = moves.findIndex((m) => m.id === stepId);
+    if (i <= 0) return true;
+    const earlier = moves.slice(0, i);
+    const travelled = earlier.some((m) => rides(m.id, personId) || statusOf(m, personId) === "own");
+    if (!travelled) return true;
+    const prev = earlier.at(-1)!;
+    return vehicles.some((v) => v.stepId === prev.id && v.carId === carId);
+  };
+}
+
 /** Own way before the concert: when they have to be at the move's destination. */
 export function ownDeadline(step: ComputedStep, arrivalBufferMin: number) {
   const at = step.moveType === "gather" ? step.start : (step.end ?? step.start);

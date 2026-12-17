@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandMoveMinutes, homeTime, leaveTime, movePlans, moveStatus, statusFinder, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, carAtHand, homeTime, leaveTime, movePlans, moveStatus, statusFinder, type PlanVehicle } from "./moves";
 import { computeTimeline, type StepInput, type StepKind } from "./timeline";
 import { formatTime, parseLocalDateTime } from "./time";
 
@@ -83,6 +83,24 @@ describe("statusFinder", () => {
     const status = statusFinder(steps, list, cars);
     expect(["out", "back", "home"].map((id) => status(s(id), "kata"))).toEqual(["team", "team", "away"]);
     expect(["out", "back", "home"].map((id) => status(s(id), "lili"))).toEqual(["team", "team", "away"]);
+  });
+});
+
+describe("carAtHand", () => {
+  it("their car is with them at home, then only where it went along", () => {
+    // drew drives car1 to the gathering and on "out"; kata rides with drew; bence walks to the gathering.
+    const cars: PlanVehicle[] = [
+      { id: "g1", stepId: "gather", carId: "car1", driverId: "drew", routeMin: 30, seats: [{ personId: "kata", stop: "home", offsetMin: 12 }] },
+      { id: "o1", stepId: "out", carId: "car1", driverId: "drew", routeMin: 60, seats: [{ personId: "kata", stop: "none", offsetMin: null }] },
+    ];
+    const status = statusFinder(steps, [{ personId: "bence", thereStepId: "gather", backStepId: null }], cars);
+    const here = carAtHand(steps, cars, status);
+    expect(here("gather", "kata", "kataCar")).toBe(true); // still at home
+    expect(here("out", "kata", "kataCar")).toBe(false); // taken to the practice room: her car stayed home
+    expect(here("out", "bence", "benceCar")).toBe(false); // walked there
+    expect(here("out", "drew", "car1")).toBe(true); // came along
+    expect(here("back", "drew", "car1")).toBe(true);
+    expect(here("back", "kata", "kataCar")).toBe(false);
   });
 });
 
