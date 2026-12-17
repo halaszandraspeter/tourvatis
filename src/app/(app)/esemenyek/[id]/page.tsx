@@ -4,7 +4,7 @@ import { HEAD_BUTTON, SECTION_HEAD, SectionTitle } from "@/components/section-ti
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, count, eq } from "drizzle-orm";
-import { AlertTriangle, Check, ExternalLink, MapPin, Pencil, Phone, Plus, TimerReset } from "lucide-react";
+import { AlertTriangle, Check, MapPin, Pencil, Plus, TimerReset } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ChoiceSheet } from "@/components/choice-sheet";
 import { db, schema } from "@/db";
@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/page-header";
 import { WeatherSummary, WithWeather } from "@/components/weather";
 import { weatherPlaces } from "@/lib/weather";
 import type { TimelineWeather } from "@/lib/weather";
+import { VenueActions } from "@/components/venue-actions";
 import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,7 @@ import { DateTime24 } from "@/components/datetime24";
 import { loadEvent } from "@/lib/events";
 import { loadLog } from "@/lib/changelog";
 import { isUuid } from "@/lib/form-data";
-import { hasGoogleKey, mapsLink } from "@/lib/google";
+import { hasGoogleKey } from "@/lib/google";
 import { movePlaceLabel } from "@/lib/labels";
 import type { Board } from "@/lib/events";
 import type { TimelineWarning } from "@/lib/timeline";
@@ -41,7 +42,12 @@ import { stepLabel } from "@/lib/timeline";
 function summaryOf(b: Board) {
   const parts: string[] = [];
   if (b.cars.length) parts.push(`${b.cars.length} autó`);
-  if (b.poolPeople.length) parts.push(`${b.poolPeople.length} ${b.moveType === "band" ? "nincs autóban" : "saját úton"}`);
+  if (b.moveType === "band") {
+    // A trip: who has no car yet, and who goes on their own (set by holding their card).
+    const unset = b.poolPeople.filter((p) => !p.mode).length;
+    if (unset) parts.push(`${unset} nincs autóban`);
+    if (b.poolPeople.length > unset) parts.push(`${b.poolPeople.length - unset} saját úton`);
+  } else if (b.poolPeople.length) parts.push(`${b.poolPeople.length} saját úton`);
   if (b.gear && b.poolBundles.length) parts.push(`${b.poolBundles.length} cucc nincs bepakolva`);
   if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} ellentmondás`);
   return parts.join(" · ") || null;
@@ -102,7 +108,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const leftBehind = (b: (typeof boards)[number]) => {
     if (b.moveType !== "band") return { people: b.poolPeople.filter((p) => !p.mode).length, containers: 0, items: 0 };
     const gear = b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles : [];
-    return { people: b.poolPeople.length, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };
+    return { people: b.poolPeople.filter((p) => !p.mode).length, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };
   };
   const moves = new Map(
     boards.map((b) => [
@@ -175,17 +181,8 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
               {venue.address && <span className="text-muted-foreground"> · {venue.address}</span>}
             </div>
             {venue.notes && <div className="text-muted-foreground">{venue.notes}</div>}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {venue.address && (
-                <Link href={mapsLink(venue)} target="_blank" className={buttonVariants({ variant: "outline" })}>
-                  <ExternalLink /> Térkép
-                </Link>
-              )}
-              {venue.contactPhone && (
-                <Link href={`tel:${venue.contactPhone}`} className={buttonVariants({ variant: "outline" })}>
-                  <Phone /> {venue.contactName ?? "Kapcsolattartó"}
-                </Link>
-              )}
+            <div className="pt-1">
+              <VenueActions venue={venue} />
             </div>
           </>
         ) : (

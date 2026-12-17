@@ -86,6 +86,11 @@ export type Board = {
   cars: BoardCar[];
   /** gather / disperse: people travelling on their own; band: people not in a car yet */
   poolPeople: PoolPerson[];
+  /**
+   * How people travel on their own can be set here (Gyülekezés, Hazaindulás; a trip only when the
+   * event has no Gyülekezés, so the trip is how they get there). The choice is one per event.
+   */
+  setsMode: boolean;
   /** Needed gear not in a car yet (all gear when the event has no gear list). */
   poolBundles: (BoardBundle & { where?: string })[];
   /** Gear not on the event's list, offered in the "+ cucc" menus only. */
@@ -324,6 +329,7 @@ export async function loadEvent(id: string) {
     const others = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && (!wanted(b.id) || covered(b.id))) : [];
     const plans = plansByStep.get(step.id);
     const pool = attending.filter((a) => !placed.has(a.person.id) && !(step.moveType === "band" && a.ep.goesDirect));
+    const setsMode = step.moveType !== "band" || !timeline.steps.some((s) => s.moveType === "gather" && s.skipReason === null);
     // Someone travelling on their own brings the gear that lives at their home.
     const selfTravellers = new Set(pool.map((a) => a.person.id));
     const broughtBy = isFirstGear
@@ -346,6 +352,7 @@ export async function loadEvent(id: string) {
       own: steps.find((s) => s.id === step.id)!.manifestOwn || !src,
       sourceLabel: src ? src.label : null,
       cars: boardCars,
+      setsMode,
       poolPeople: pool.map((a) => {
         const p = plans?.get(a.person.id);
         const note = travelOf(step.id, a.person.id)?.travelNote ?? null;
@@ -355,7 +362,7 @@ export async function loadEvent(id: string) {
           note: step.moveType === "band" ? null : (note ?? (t ? null : "még nincs számolva")),
           // How they travel on their own (this event's choice, else their usual one).
           // Chosen for this event (Gyülekezés / Hazaindulás pool): null = not set up yet.
-          mode: (a.ep.travelMode ?? null) as TravelMode | null,
+          mode: setsMode ? ((a.ep.travelMode ?? null) as TravelMode | null) : null,
           // Their own registered cars not used in this trip yet (offered as "with my car").
           ownCars: allCars
             .filter((c) => c.car.ownerId === a.person.id && !usedCarIds.has(c.car.id))

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Fragment } from "react";
-import { Car, ChevronDown, House, MapPin, Package, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowRight, Car, ChevronDown, House, MapPin, Package, UserRound, type LucideIcon } from "lucide-react";
 import { ACCENTS, type AccentKey } from "@/lib/colors";
 import { stepAccent } from "@/lib/phase";
 import { iconOf, stepStatus } from "@/lib/step-visual";
@@ -81,6 +81,7 @@ export function TimelineCompact({
   weather,
   personal,
   trips,
+  placeOf,
 }: {
   steps: ComputedStep[];
   venueName: string;
@@ -88,6 +89,8 @@ export function TimelineCompact({
   weather?: Map<string, WeatherSlot> | null;
   personal?: { before: PersonalRow[]; after: PersonalRow[]; beforeStepId: string | null; afterStepId: string | null };
   trips?: Map<string, TripDetail>;
+  /** a band trip's destination: name and map link */
+  placeOf?: (s: ComputedStep) => TripPlace;
 }) {
   const active = steps.filter((s) => s.start && s.skipReason === null);
   const beforeId = personal?.beforeStepId ?? active[0]?.id;
@@ -102,7 +105,11 @@ export function TimelineCompact({
           const before = s.id === beforeId ? personal?.before.map((r) => <Personal key={r.key} row={r} />) : null;
           const after = s.id === afterId ? personal?.after.map((r) => <Personal key={r.key} row={r} />) : null;
           if (s.moveType === "band") {
-            const to = s.moveTo === "venue" ? venueName : s.moveTo === "practice_room" ? "Próbaterem" : (s.placeAddress ?? "Egyéb hely");
+            const to: TripPlace = placeOf?.(s) ?? {
+              name: s.moveTo === "venue" ? venueName : s.moveTo === "practice_room" ? "Próbaterem" : (s.placeAddress ?? "Egyéb hely"),
+              address: null,
+              href: null,
+            };
             return (
               <Fragment key={s.id}>
                 {before}
@@ -161,7 +168,10 @@ export function TimelineCompact({
   );
 }
 
-function Trip({ step, to, status, detail }: { step: ComputedStep; to: string; status: ReturnType<typeof stepStatus>; detail?: TripDetail }) {
+export type TripPlace = { name: string; address: string | null; href: string | null };
+
+/** A band trip: the time, an arrow to the place (with its map link), whose car I'm in. */
+function Trip({ step, to, status, detail }: { step: ComputedStep; to: TripPlace; status: ReturnType<typeof stepStatus>; detail?: TripDetail }) {
   const row = (
     <span className="flex items-center gap-2">
       <span className={cn(TIME, "py-3 font-semibold text-sky-300")}>{formatTime(step.start!)}</span>
@@ -172,9 +182,24 @@ function Trip({ step, to, status, detail }: { step: ComputedStep; to: string; st
         </span>
       </span>
       <span className="min-w-0 flex-1 text-sky-200">
-        indulás → <span className="font-medium">{to}</span>
-        {step.end && <span className="text-muted-foreground"> · érk. {formatTime(step.end)}</span>}
-        {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 text-xs text-primary-foreground">úton</span>}
+        <span className="flex items-center gap-1.5">
+          <ArrowRight className="size-4 shrink-0" aria-label="ide:" />
+          <span className="min-w-0 truncate font-medium">{to.name}</span>
+          {status === "now" && <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">úton</span>}
+        </span>
+        {/* A link inside the summary opens the map only (it doesn't fold the card). */}
+        {to.href && (
+          <a
+            href={to.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-fit max-w-full items-center gap-1 py-0.5 text-xs text-muted-foreground underline-offset-2 hover:underline"
+            aria-label={`${to.name} a Google Térképen (új lapon)`}
+            data-testid="trip-map"
+          >
+            <MapPin className="size-3 shrink-0" aria-hidden /> <span className="truncate">{to.address ?? "Térkép"}</span>
+          </a>
+        )}
         {detail && <span className="block text-xs text-muted-foreground">{detail.driving ? "te vezetsz" : `${detail.driverName ?? "?"} vezet`} · {detail.carName}</span>}
       </span>
       {detail && <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />}

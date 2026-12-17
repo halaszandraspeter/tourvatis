@@ -5,8 +5,13 @@ import { DIALOG_CLASS, SHEET_BAR, useDialog } from "@/components/use-dialog";
 import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { GearPicture, bySizeThenName } from "@/components/gear-picture";
+import { groupSame } from "@/lib/gear-tree";
+import type { BundleSize } from "@/db/schema";
 
-export type PickItem = { id: string; label: string; sub?: string | null; avatar?: ReactNode };
+/** Gear shown as a card, like on the gear template picker (picture with size, what's inside). */
+export type PickGear = { pictureId: string | null; container: boolean; size: BundleSize | null; contents?: string[] };
+export type PickItem = { id: string; label: string; sub?: string | null; avatar?: ReactNode; gear?: PickGear };
 export type PickGroup = { title: string; items: PickItem[] };
 
 /**
@@ -85,9 +90,10 @@ export function PickDialog({
           {shown.map((g) => (
             <div key={g.title} className="mb-2">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground uppercase">{g.title}</div>
-              <ul className="flex flex-col">
-                {g.items.map((it) => {
+              <ul className={cn("flex flex-col", g.items.some((it) => it.gear) && "gap-2 px-1")}>
+                {(g.items.every((it) => it.gear) ? [...g.items].sort((a, b) => bySizeThenName({ name: a.label, size: a.gear!.size }, { name: b.label, size: b.gear!.size })) : g.items).map((it) => {
                   const on = picked.has(it.id);
+                  if (it.gear) return <GearCard key={it.id} item={it} gear={it.gear} on={on} onToggle={() => toggle(it.id)} />;
                   return (
                     <li key={it.id}>
                       <button
@@ -143,5 +149,59 @@ export function PickDialog({
         </div>
       </dialog>
     </>
+  );
+}
+
+/**
+ * A piece of gear to tick: the whole card toggles. Chosen ones are fully there with an amber frame
+ * and a tick; the rest a little muted (as on the gear template picker).
+ */
+function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: PickGear; on: boolean; onToggle: () => void }) {
+  const inside = gear.container ? groupSame((gear.contents ?? []).map((name) => ({ name }))) : [];
+  return (
+    <li>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={on}
+        data-pick={item.label}
+        onClick={onToggle}
+        className={cn(
+          "relative flex w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-left shadow-sm transition-[opacity,filter,border-color]",
+          on ? "border-amber-500/70 bg-amber-500/5" : "opacity-60 saturate-50 hover:opacity-80",
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-3 p-2 pr-10">
+          <GearPicture pictureId={gear.pictureId} name={item.label} kind={gear.container ? "container" : "item"} size={gear.size} className="size-14" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-base font-medium">{item.label}</span>
+              {gear.container && (
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${gear.contents?.length ?? 0} tárgy van benne`}>
+                  {gear.contents?.length ?? 0}
+                </span>
+              )}
+            </span>
+            {item.sub && <span className="truncate text-xs text-muted-foreground">{item.sub}</span>}
+          </span>
+        </span>
+        <span
+          className={cn("absolute top-2 right-2 flex size-6 items-center justify-center rounded-full border", on ? "border-amber-500 bg-amber-500 text-white" : "border-muted-foreground/40")}
+          aria-hidden
+        >
+          {on && <Check className="size-4" />}
+        </span>
+        {inside.length > 0 && (
+          <span className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2">
+            {inside.map(({ item: it, count }) => (
+              <span key={it.name} className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs">
+                {it.name}
+                {count > 1 && <span className="font-semibold text-amber-700 tabular-nums dark:text-amber-300">{count} db</span>}
+              </span>
+            ))}
+          </span>
+        )}
+      </button>
+    </li>
   );
 }

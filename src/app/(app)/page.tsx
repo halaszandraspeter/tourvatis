@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { DateTile } from "@/components/date-tile";
 import { SectionTitle } from "@/components/section-title";
-import { AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, Circle, ListChecks, ExternalLink, Phone } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, Circle, ListChecks } from "lucide-react";
 import { and, asc, count, eq, gte, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { PageHeader } from "@/components/page-header";
@@ -9,12 +9,14 @@ import { Suspense } from "react";
 import { WeatherSummary, WithWeather } from "@/components/weather";
 import { weatherPlaces, type TimelineWeather } from "@/lib/weather";
 import { ParkingInfo } from "@/components/parking";
-import { buttonVariants } from "@/components/ui/button";
+import { VenueActions } from "@/components/venue-actions";
+import { visitGreeting } from "@/lib/greetings";
+import type { ComputedStep } from "@/lib/timeline";
 import { mapsLink } from "@/lib/google";
 import { getSettings } from "@/lib/settings";
 import { requireMe } from "@/lib/session";
 import { loadEvent, upcomingCutoff, type Attendee, type Board } from "@/lib/events";
-import { formatDayLong, formatDayShort, formatTime, now } from "@/lib/time";
+import { formatDayLong, formatDayShort, now } from "@/lib/time";
 import { TimelineCompact, type PersonalRow } from "@/components/timeline-compact";
 import type { BoardSeat } from "@/lib/events";
 
@@ -119,6 +121,7 @@ function afterRows(board: Board | undefined, me: Attendee): PersonalRow[] {
 
 export default async function MyDayPage() {
   const me = await requireMe();
+  const joke = visitGreeting(me.name);
   const [settings, [people], [homes], [cars], [bundles], [venues], [templates], upcoming] = await Promise.all([
     getSettings(),
     db.select({ n: count() }).from(schema.person),
@@ -182,7 +185,6 @@ export default async function MyDayPage() {
           afterStepId: moves?.disperse?.id ?? null,
         }
       : undefined;
-  const gatherMine = mine && going ? myCar(boardOf(moves?.gather), me.id) : null;
   const venue = nextEvent?.venue ?? null;
 
   const steps = [
@@ -196,6 +198,16 @@ export default async function MyDayPage() {
   ];
   const setupDone = steps.every((s) => s.done);
   const current = now();
+  /** Where a band trip goes: the name and a Google Maps link, as for the people I pick up. */
+  const placeOf = (s: ComputedStep) => {
+    const p =
+      s.moveTo === "venue"
+        ? { name: venue?.name ?? "Helyszín", address: venue?.address ?? null, lat: venue?.lat, lng: venue?.lng }
+        : s.moveTo === "practice_room"
+          ? { name: "Próbaterem", address: settings.practiceRoomAddress, lat: settings.practiceRoomLat, lng: settings.practiceRoomLng }
+          : { name: s.placeAddress ?? "Egyéb hely", address: s.placeAddress ?? null, lat: s.placeLat, lng: s.placeLng };
+    return { name: p.name, address: p.address, href: p.address || p.lat != null ? mapsLink(p) : null };
+  };
   const labelOf = (id: string) => nextEvent?.timeline.steps.find((s) => s.id === id)?.label ?? "?";
   /** Napom's run sheet; drawn at once without weather, then again when the forecast has arrived. */
   const runSheet = (weather: TimelineWeather | null) =>
@@ -209,13 +221,22 @@ export default async function MyDayPage() {
           weather={weather?.byStep}
           personal={personal}
           trips={tripDetails}
+          placeOf={placeOf}
         />
       </div>
     );
 
   return (
     <>
-      <PageHeader title={`Szia, ${me.name}!`} />
+      {joke ? (
+        // Some members get a new one-liner on every visit.
+        <h1 className="mb-4 text-base font-semibold tracking-tight text-balance" data-testid="greeting-joke">
+          <span className="sr-only">Szia, {me.name}! </span>
+          {joke}
+        </h1>
+      ) : (
+        <PageHeader title={`Szia, ${me.name}!`} />
+      )}
       {nextEvent ? (
         <section className="mb-4 flex flex-col gap-3 overflow-hidden rounded-xl border border-violet-200 p-4 dark:border-violet-900">
           <div className="-mx-4 -mt-4 flex items-center gap-3 bg-violet-50/60 px-4 py-3 dark:bg-violet-950/30">
@@ -232,28 +253,11 @@ export default async function MyDayPage() {
             </div>
           </div>
 
-          {mine && (
-            <div className="rounded-lg border-l-4 border-primary bg-primary/10 p-3" data-testid="my-leave">
-              {!going ? (
-                <span className="text-sm">Erre nem jössz.</span>
-              ) : mine.leaveAt ? (
-                <>
-                  <div className="text-2xl font-bold text-primary tabular-nums">
-                    {mine.gather?.kind === "rider" && mine.gather.stop === "home" ? `Légy kész ${formatTime(mine.leaveAt)}-kor` : `Indulj ${formatTime(mine.leaveAt)}-kor`}
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    {mine.gather?.kind === "driver"
-                      ? `Te vezeted: ${gatherMine?.car.name ?? "?"}${gatherMine?.car.model ? ` (${gatherMine.car.model})` : ""}`
-                      : mine.gather?.kind === "rider"
-                        ? `${gatherMine?.car.driver?.name ?? "?"} ${mine.gather.stop === "home" ? "vesz fel" : "autójával"}: ${gatherMine?.car.name ?? "?"}`
-                        : `${mine.origin ?? "otthonról"} → ${mine.ep.goesDirect ? (venue?.name ?? "helyszín") : nextEvent.startLabel}${mine.gather?.kind === "self" && mine.gather.travelMin ? ` · ${mine.gather.travelMin} perc` : ""}`}
-                    {mine.homeAt && <span data-testid="my-home"> · haza kb. {formatTime(mine.homeAt)}</span>}
-                  </div>
-                </>
-              ) : (
-                <span className="text-sm text-muted-foreground">{mine.gatherNote ?? "Még nincs számolt indulási időd."}</span>
-              )}
-            </div>
+          {/* The run sheet below already says when to leave; only what it can't say is noted here. */}
+          {mine && (!going || !mine.leaveAt) && (
+            <p className="text-sm text-muted-foreground" data-testid="my-leave">
+              {!going ? "Erre nem jössz." : (mine.gatherNote ?? "Még nincs számolt indulási időd.")}
+            </p>
           )}
 
           {issues.length > 0 && (
@@ -279,21 +283,7 @@ export default async function MyDayPage() {
             <div className="flex flex-col gap-2 border-t pt-3 text-sm">
               {venue.address && <div className="text-muted-foreground">{venue.address}</div>}
               <ParkingInfo event={nextEvent.event} venue={venue} />
-              <div className="flex flex-wrap gap-2">
-                {venue.address && (
-                  <Link href={mapsLink(venue)} target="_blank" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                    <ExternalLink /> Térkép
-                  </Link>
-                )}
-                {venue.contactPhone && (
-                  <Link href={`tel:${venue.contactPhone}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                    <Phone /> {venue.contactName ?? "Kapcsolattartó"}
-                  </Link>
-                )}
-                <Link href={`/esemenyek/${nextEvent.event.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                  Részletek <ArrowRight />
-                </Link>
-              </div>
+              <VenueActions venue={venue} detailsHref={`/esemenyek/${nextEvent.event.id}`} />
             </div>
           )}
         </section>
