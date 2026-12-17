@@ -49,7 +49,6 @@ function summaryOf(b: Board) {
   if (unset) parts.push(`${unset} nincs autóban`);
   if (own) parts.push(`${own} saját úton`);
   if (b.gear && b.poolBundles.length) parts.push(`${b.poolBundles.length} cucc nincs bepakolva`);
-  if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} figyelmeztetés`);
   return parts.join(" · ") || null;
 }
 

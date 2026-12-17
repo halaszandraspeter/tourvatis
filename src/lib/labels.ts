@@ -93,7 +93,7 @@ export const DEFAULT_TEMPLATE_STEPS: TemplateStepDef[] = [
 /** Seat stop options per kind of move. */
 export const stopLabel = {
   gather: { home: "Otthon", none: "Sofőrtől" },
-  band: { none: "Végig", enroute: "Útközben" },
+  band: { none: "Velünk marad", enroute: "Útközben hazaér" },
   disperse: { home: "Otthon", none: "Sofőrnél" },
 } as const;
 

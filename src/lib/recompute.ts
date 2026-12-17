@@ -183,12 +183,14 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
           notes.push(`${s.label}: az egyéni helynek nincs koordinátája.`);
         }
         const plan: PlanVehicle[] = [];
+        const back = directSide(s, timeline) === "back";
         await Promise.all(
           cars
             // Someone's own car on their own way is routed with them (2), not with the band.
             .filter((c) => c.stepId === s.id && !c.ownWay)
             .map(async (c) => {
-              const enroute = seats.filter((x) => x.eventCarId === c.id && x.stop === "enroute");
+              // Stops on the way: only dropping someone off on the way back (before the concert they're with the team).
+              const enroute = back ? seats.filter((x) => x.eventCarId === c.id && x.stop === "enroute") : [];
               const min = enroute.length
                 ? await vehicleRoute(c.id, enroute.map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) })), from, to, s.start)
                 : baseline;
@@ -253,9 +255,9 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
                 .map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) }));
               let min: number | null;
               if (there) {
-                // Rounded, so the departure (and with it the cache slot) doesn't shift after every recompute.
-                const guess = Math.ceil((c.routeMin ?? 30) / 30) * 30;
-                min = await vehicleRoute(c.id, stops, home, place, deadline && new Date(deadline.getTime() - guess * 60_000));
+                // Traffic an hour before the deadline: not from the last answer, which would move the
+                // departure (and the cache slot) and ask again.
+                min = await vehicleRoute(c.id, stops, home, place, deadline && new Date(deadline.getTime() - 60 * 60_000));
               } else {
                 min = await vehicleRoute(c.id, stops, place, home, s.start);
               }

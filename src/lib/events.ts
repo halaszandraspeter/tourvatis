@@ -30,8 +30,6 @@ export type BoardSeat = {
   origin?: string | null;
   /** The car this person sat in on the move before, when it was a different one. */
   fromCar?: string | null;
-  /** Band moves: already travelling with the band (sat in a car on an earlier band move). */
-  rodeBand?: boolean;
 };
 export type BoardPerson = {
   personId: string;
@@ -508,22 +506,19 @@ export async function loadEvent(id: string) {
   };
   const boards = moveSteps.filter((s) => s.skipReason === null).map(buildBoard);
 
-  // Who sat in which car on the moves before: changing cars, and already riding with the band.
+  // Who sat in which car on the move before: changing cars.
   const lastCar = new Map<string, string>();
-  const inBand = new Set<string>();
   for (const b of boards) {
     for (const c of b.cars) {
       for (const p of c.passengers) {
         const prev = lastCar.get(p.personId);
         p.fromCar = prev && prev !== c.name ? prev : null;
-        p.rodeBand = b.moveType === "band" && inBand.has(p.personId);
       }
     }
     for (const c of b.cars) {
       for (const pid of [c.driver?.personId, ...c.passengers.map((p) => p.personId)]) {
         if (!pid) continue;
         lastCar.set(pid, c.name);
-        if (b.moveType === "band") inBand.add(pid);
       }
     }
   }
@@ -570,27 +565,6 @@ export async function loadEvent(id: string) {
         if (loses.length) p.ownWayLoses = loses;
       }
     }
-  }
-
-  // What matters: everyone gets to the concert, everyone gets home, the needed gear is there.
-  // Each card warns about what it leaves undone.
-  const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(", ");
-  const lastToVenue = [...boards].reverse().find((b) => {
-    const st = timeline.steps.find((x) => x.id === b.stepId);
-    return b.gear && b.directSide === "there" && st?.moveTo === "venue";
-  });
-  for (const b of boards) {
-    // Not in a car, not going straight to / from the venue, no way of their own chosen.
-    const stranded = b.poolPeople.filter((p) => !p.own);
-    if (stranded.length) {
-      b.warnings.push(
-        b.directSide === "there"
-          ? `Nem jut el a koncertre: ${names(stranded)}${b.moveType === "gather" ? " (még nincs eldöntve, hogyan jön)" : ""}.`
-          : `Nem jut haza: ${names(stranded)}${b.moveType === "disperse" ? " (még nincs eldöntve, hogyan megy)" : ""}.`,
-      );
-    }
-    // The last trip to the venue takes what's still missing there (only with a gear list).
-    if (b === lastToVenue && needed.size && b.poolBundles.length) b.warnings.push(`Nem ér oda a koncertre: ${names(b.poolBundles)}.`);
   }
 
   const gatherStep = active.find((s) => s.moveType === "gather") ?? null;

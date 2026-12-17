@@ -32,14 +32,26 @@ export type RouteResult = {
 } | null;
 
 const CACHE_TTL_MS = 7 * 24 * 3600_000;
-const BUCKET_MS = 15 * 60_000;
+/**
+ * How finely the departure time matters, per way of travel: timetables change every few minutes,
+ * traffic by the hour, walking and cycling not at all. A coarser slot asks Google less often.
+ */
+const BUCKET_MS: Record<RouteRequest["mode"], number | null> = {
+  TRANSIT: 15 * 60_000,
+  DRIVE: 60 * 60_000,
+  TWO_WHEELER: 60 * 60_000,
+  WALK: null,
+  BICYCLE: null,
+};
+const timeless = (r: RouteRequest) => BUCKET_MS[r.mode] == null;
 
 const isFake = () => process.env.GOOGLE_MAPS_API_KEY === "fake";
 export const routingEnabled = () => Boolean(process.env.GOOGLE_MAPS_API_KEY);
 
 function cacheKey(r: RouteRequest) {
   const round = (p: LatLng) => [p.lat.toFixed(5), p.lng.toFixed(5)];
-  const bucket = (d?: Date | null) => (d ? Math.floor(d.getTime() / BUCKET_MS) : null);
+  const size = BUCKET_MS[r.mode];
+  const bucket = (d?: Date | null) => (d && size ? Math.floor(d.getTime() / size) : null);
   const raw = JSON.stringify({
     o: round(r.origin),
     d: round(r.destination),
@@ -107,7 +119,7 @@ async function callGoogle(r: RouteRequest, withTime: boolean): Promise<RouteResu
     units: "METRIC",
   };
   if (r.waypoints?.length) body.intermediates = r.waypoints.map(waypoint);
-  if (withTime) {
+  if (withTime && !timeless(r)) {
     // Google rejects past timestamps; only send times that are in the future.
     if (r.mode === "TRANSIT" && r.arriveBy && r.arriveBy.getTime() > now) body.arrivalTime = r.arriveBy.toISOString();
     if (r.mode !== "TRANSIT" && r.departAt && r.departAt.getTime() > now + 60_000) {

@@ -53,6 +53,8 @@ type Move =
   | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute"; stopAddress?: string | null }
   /** a car's people in order: the first drives */
   | { kind: "arrange"; eventCarId: string; personIds: string[]; people?: Record<string, Person> }
+  /** their own way on this move: a way of travelling, their own car, or none ("") */
+  | { kind: "ownWay"; personId: string; how: string }
   | { kind: "many"; moves: Move[] };
 
 /** A car's people in list order: the driver first. */
@@ -99,6 +101,8 @@ function moveOf(f: Record<string, string>): Move | null {
       return { kind: "many", moves: f.personIds.split(",").map((personId) => ({ kind: "person", personId, to: { eventCarId: f.eventCarId, role: "passenger" } })) };
     case "placeBundles":
       return { kind: "many", moves: f.bundleIds.split(",").map((bundleId) => ({ kind: "bundle", bundleId, to: f.eventCarId })) };
+    case "setOwnWay":
+      return { kind: "ownWay", personId: f.personId, how: f.how };
     default:
       return null;
   }
@@ -107,6 +111,44 @@ function moveOf(f: Record<string, string>): Move | null {
 /** Optimistic version of the server's board operations (times are refreshed by the server). */
 function applyMove(board: Board, m: Move): Board {
   if (m.kind === "many") return m.moves.reduce(applyMove, board);
+  if (m.kind === "ownWay") {
+    // At once: into the box of that way (or their own car); the time follows from the server.
+    const [what, carId] = m.how.split(":");
+    const own = board.cars.find((c) => c.ownWay && c.driver?.personId === m.personId);
+    let cars = board.cars;
+    let pool = board.poolPeople;
+    const person = pool.find((p) => p.personId === m.personId) ?? (own?.driver ? { ...own.driver } : undefined);
+    if (!person) return board;
+    if (own) cars = cars.filter((c) => c !== own);
+    pool = pool.filter((p) => p.personId !== m.personId);
+    if (what === "car") {
+      const info = person.ownCars?.find((c) => c.carId === carId);
+      const placeholder: BoardCar = {
+        ...(cars[0] ?? ({} as BoardCar)),
+        eventCarId: `tmp-own-${m.personId}`,
+        carId,
+        plate: info?.plate ?? null,
+        name: info?.plate ?? "Autó",
+        model: null,
+        seats: 5,
+        trunkSlots: 0,
+        color: info?.color ?? "slate",
+        pictureId: null,
+        driver: person,
+        direct: true,
+        ownWay: true,
+        locked: board.directSide === "there",
+        passengers: [],
+        bundles: [],
+        carry: [],
+        schedule: { start: null, end: null, stops: [], direct: true },
+        routeNote: null,
+      };
+      return { ...board, cars: [...cars, placeholder], poolPeople: pool };
+    }
+    const next = what ? { ...person, own: true, mode: what as TravelMode, time: null, note: null } : { ...person, own: false, mode: null };
+    return { ...board, cars, poolPeople: [...pool, next] };
+  }
   const cars = board.cars.map((c) => ({ ...c, passengers: [...c.passengers], bundles: [...c.bundles] }));
   if (m.kind === "clearDriver") {
     const c = cars.find((x) => x.eventCarId === m.eventCarId);
@@ -502,25 +544,27 @@ type DragView = {
 const DragContext = createContext<DragView>({ lists: null, illegal: false });
 
 /** A card that can be dragged (pool people, gear). While dragged it stays faded in place. */
-function Chip({ id, children, className }: { id: string; children: ReactNode; className?: string }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
+function Chip({ id, children, className, disabled }: { id: string; children: ReactNode; className?: string; disabled?: boolean }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, disabled });
   return (
     <div
       ref={setNodeRef}
       data-id={id}
       className={cn("relative flex min-h-11 items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-sm", isDragging && "opacity-40", className)}
     >
-      <span {...listeners} {...attributes} className="cursor-grab touch-none text-muted-foreground" aria-label="Húzd át">
-        <GripVertical className="size-4" />
-      </span>
+      {!disabled && (
+        <span {...listeners} {...attributes} className="cursor-grab touch-none text-muted-foreground" aria-label="Húzd át">
+          <GripVertical className="size-4" />
+        </span>
+      )}
       {children}
     </div>
   );
 }
 
 /** A person in a car's list: dragged up and down (the first one drives) or into another car. */
-function PersonRow({ personId, children, className }: { personId: string; children: ReactNode; className?: string }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: `person:${personId}` });
+function PersonRow({ personId, children, className, disabled }: { personId: string; children: ReactNode; className?: string; disabled?: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: `person:${personId}`, disabled });
   return (
     <div
       ref={setNodeRef}
@@ -532,9 +576,11 @@ function PersonRow({ personId, children, className }: { personId: string; childr
         className,
       )}
     >
-      <span {...listeners} {...attributes} className="cursor-grab touch-none text-muted-foreground" aria-label="Húzd át">
-        <GripVertical className="size-4" />
-      </span>
+      {!disabled && (
+        <span {...listeners} {...attributes} className="cursor-grab touch-none text-muted-foreground" aria-label="Húzd át">
+          <GripVertical className="size-4" />
+        </span>
+      )}
       {children}
     </div>
   );
@@ -567,9 +613,15 @@ const gearItem = (b: BoardBundle, where?: string | null): PickItem => ({
 const GearMenuContext = createContext<(b: BoardBundle, from: string | null) => void>(() => {});
 
 /** A gear card's body: hold it to choose a car. */
-function GearHold({ b, from, sub, warn }: { b: BoardBundle; from: string | null; sub?: string | null; warn?: boolean }) {
+function GearHold({ b, from, sub, warn, disabled }: { b: BoardBundle; from: string | null; sub?: string | null; warn?: boolean; disabled?: boolean }) {
   const openMenu = useContext(GearMenuContext);
   const hold = useLongPress(() => openMenu(b, from));
+  if (disabled)
+    return (
+      <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="gear-hold">
+        <GearLine b={b} sub={sub} warn={warn} />
+      </span>
+    );
   return (
     <span
       {...hold}
@@ -864,7 +916,6 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
   const cargo = cargoInfo(car, car.bundles.map((b) => b.size), used);
   const otherCarsAll = board.cars.filter((o) => o.eventCarId !== car.eventCarId && !o.eventCarId.startsWith("tmp-"));
   const otherCars = otherCarsAll.filter((o) => o.bundles.length);
-  const stops = stopLabel[board.moveType] as Record<string, string>;
   // Going home: gear can stay in a car for next time.
   const keeping = board.moveType === "disperse";
   const gear = (board.gear || keeping) && car.carId != null;
@@ -878,9 +929,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
         <div className="min-w-0 flex-1">
           <div className={cn("inline-block rounded px-1.5 font-semibold tracking-wide", car.plate && "font-mono", a.soft, a.text)}>{car.name}</div>
           <div className="truncate text-xs text-muted-foreground">
-            {car.ownWay
-              ? `${car.driver?.name ?? "?"} saját úton${board.directSide === "there" ? ` → ${board.toLabel}` : " haza"}`
-              : (car.model ?? (car.carId ? "" : "rendszám nélkül"))}
+            {car.model ?? (car.carId ? "" : "rendszám nélkül")}
           </div>
         </div>
         {/* An own car goes with its driver's own way: taking it off takes that back. */}
@@ -937,10 +986,12 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
               // Picture over two lines; the name (and time) first, the role or where they get in second.
               if (i === 0)
                 return (
-                  <PersonRow key={pid} personId={pid} className={cn(a.soft, a.border)}>
+                  <PersonRow key={pid} personId={pid} className={cn(a.soft, a.border)} disabled={car.locked}>
                     <Avatar name={person.name} seed={pid} pictureId={person.pictureId} color={person.color} size="card" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1" data-testid="driver">
                       <div className="flex items-center gap-1.5">
+                        {/* The driver: a steering wheel before the name. */}
+                        <SteeringWheel className={cn("size-4 shrink-0", a.text)} aria-label="Sofőr" />
                         <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
                         {/* When the car leaves: on the right, where a passenger card shows their pick-up time. */}
                         <span className="font-mono text-xs text-muted-foreground tabular-nums" title={routeLine(board, car)} data-testid="car-route">
@@ -948,20 +999,18 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                           <span aria-hidden><LiveTime>{t(car.schedule.start)}</LiveTime></span>
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={cn("inline-flex h-8 items-center gap-1 rounded-md bg-background/70 px-2 text-xs font-medium", a.text)}>
-                          <SteeringWheel className="size-3.5" aria-hidden /> Sofőr
-                        </span>
-                        {board.moveType === "gather" && car.direct && <span className="text-xs text-muted-foreground">Egyenesen a helyszínre</span>}
-                        {board.moveType !== "band" && !pid.startsWith("tmp-") && <OriginChip stepId={board.stepId} person={person} moveType={board.moveType} />}
-                      </div>
+                      {board.moveType !== "band" && !pid.startsWith("tmp-") && !car.locked && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <OriginChip stepId={board.stepId} person={person} moveType={board.moveType} />
+                        </div>
+                      )}
                     </div>
                     {remove}
                   </PersonRow>
                 );
               const p = car.passengers.find((x) => x.personId === pid);
               return (
-                <PersonRow key={pid} personId={pid}>
+                <PersonRow key={pid} personId={pid} disabled={car.locked}>
                   <Avatar name={person.name} seed={pid} pictureId={person.pictureId} color={person.color} size="card" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-center gap-1.5">
@@ -972,14 +1021,11 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                         </span>
                       )}
                     </div>
-                    {p && !p.seatId.startsWith("tmp-") && (
+                    {/* Gyülekezés / Hazaindulás: where they get in / out. On a trip they're with the team;
+                        on the way back they can be dropped off at home (or elsewhere) instead. */}
+                    {p && !p.seatId.startsWith("tmp-") && !car.locked && (board.moveType !== "band" || board.directSide === "back") && (
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        {/* Already riding with the band: they only stay or change car. */}
-                        {p.rodeBand ? (
-                          <span className="text-xs text-muted-foreground">{p.stop === "enroute" ? stops.enroute : stops.none}</span>
-                        ) : (
-                          <StopButton seat={p} moveType={board.moveType} stepId={board.stepId} />
-                        )}
+                        <StopButton seat={p} moveType={board.moveType} stepId={board.stepId} />
                       </div>
                     )}
                     {p?.fromCar && (
@@ -1046,8 +1092,8 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
           </span>
         )}
         {car.bundles.map((b) => (
-          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className={cn(GEAR_CARD, "overflow-hidden pr-12")}>
-            <GearHold b={b} from={car.eventCarId} sub={b.hint} warn={b.warn} />
+          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className={cn(GEAR_CARD, "overflow-hidden pr-12")} disabled={car.locked}>
+            <GearHold b={b} from={car.eventCarId} sub={b.hint} warn={b.warn} disabled={car.locked} />
             {!car.locked && (
               <OpForm fields={{ op: "placeBundle", stepId, bundleId: b.bundleId, eventCarId: "" }} className="contents">
                 <CornerX type="submit" label={`${b.name} kivétele`} />
@@ -1347,13 +1393,6 @@ export function MoveBoard({
           <Button type="submit" variant="outline" size="sm" data-testid="clear-move">Újrakezdés üresen</Button>
         </OpForm>
       )}
-      {board.warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="move-warnings">
-          {board.warnings.map((w) => (
-            <li key={w} className="flex gap-1.5"><AlertTriangle className="mt-px size-3.5 shrink-0" /> {w}</li>
-          ))}
-        </ul>
-      )}
       <p className={cn("h-4 text-xs text-muted-foreground transition-opacity", pending ? "opacity-100" : "opacity-0")} aria-live="polite">
         {pending ? "Mentés, menetidők számolása…" : ""}
       </p>
@@ -1374,7 +1413,7 @@ export function MoveBoard({
                       <Icon className="size-5" aria-hidden />
                     </span>
                     {travelModeLabel[m]}
-                    <span className="text-xs font-normal text-muted-foreground">· saját úton{board.directSide === "there" ? ` → ${board.toLabel}` : " haza"}</span>
+                    <span className="text-xs font-normal text-muted-foreground">· saját úton</span>
                   </div>
                   <div className="flex flex-col gap-1.5">
                     {pool

@@ -85,8 +85,9 @@ export function statusFinder(
   const back = new Map<string, string>();
   for (const v of vehicles) {
     const st = steps.find((s) => s.id === v.stepId);
-    if (!v.ownWay || !st || directSide(st, steps) !== "back") continue;
-    for (const seat of v.seats) {
+    if (!st || directSide(st, steps) !== "back") continue;
+    // Riding home in someone's own car, or dropped off at home on the way back with the band.
+    for (const seat of v.seats.filter((x) => v.ownWay || (st.moveType === "band" && x.stop === "enroute"))) {
       const was = back.get(seat.personId);
       if (!was || at(v.stepId) < at(was)) back.set(seat.personId, v.stepId);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandMoveMinutes, homeTime, leaveTime, movePlans, moveStatus, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, homeTime, leaveTime, movePlans, moveStatus, statusFinder, type PlanVehicle } from "./moves";
 import { computeTimeline, type StepInput, type StepKind } from "./timeline";
 import { formatTime, parseLocalDateTime } from "./time";
 
@@ -68,6 +68,21 @@ describe("movePlans", () => {
     expect(p.get("zoli")).toMatchObject({ kind: "self", travelMin: 70 }); // his own way is this move
     expect(p.get("kata")).toMatchObject({ kind: "rider", stop: "none" });
     expect(p.get("bence")?.kind).toBe("self");
+  });
+});
+
+describe("statusFinder", () => {
+  it("dropped off at home on the way back, or riding home in someone's own car: gone after that move", () => {
+    const list = [{ personId: "kata", thereStepId: null, backStepId: null }, { personId: "lili", thereStepId: null, backStepId: null }];
+    const cars: PlanVehicle[] = [
+      { id: "b1", stepId: "back", carId: "car1", driverId: "drew", routeMin: 60, seats: [{ personId: "kata", stop: "enroute", offsetMin: 30 }] },
+      { id: "b2", stepId: "back", carId: "car2", driverId: "zoli", routeMin: 60, ownWay: true, seats: [{ personId: "lili", stop: "none", offsetMin: null }] },
+      // on the way there, a stop doesn't take anyone out
+      { id: "o2", stepId: "out", carId: "car1", driverId: "drew", routeMin: 60, seats: [{ personId: "kata", stop: "enroute", offsetMin: 30 }] },
+    ];
+    const status = statusFinder(steps, list, cars);
+    expect(["out", "back", "home"].map((id) => status(s(id), "kata"))).toEqual(["team", "team", "away"]);
+    expect(["out", "back", "home"].map((id) => status(s(id), "lili"))).toEqual(["team", "team", "away"]);
   });
 });
 
