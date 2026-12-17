@@ -51,6 +51,8 @@ export type PoolPerson = BoardPerson & {
   mode?: TravelMode | null;
   time?: Date | null;
   ownCars?: { carId: string; plate: string; color: AccentKey }[];
+  /** going home: their car came to this event, so it goes home with them (no other own way) */
+  carBound?: boolean;
 };
 export type BoardBundle = {
   bundleId: string;
@@ -244,6 +246,16 @@ export async function loadEvent(id: string) {
     attending.map((a) => ({ personId: a.person.id, status: statusOf(step, a.person.id), travelMin: travelOf(step.id, a.person.id)?.travelMin ?? null }));
 
   const carInfo = new Map(allCars.map((c) => [c.car.id, c]));
+  // Whose car came to the event (on any move getting there): it has to go home with them.
+  const carCame = new Set(
+    vehicles
+      .filter((v) => {
+        const st = timeline.steps.find((x) => x.id === v.stepId);
+        return v.carId && st && directSide(st, timeline.steps) === "there";
+      })
+      .map((v) => carInfo.get(v.carId!)?.car.ownerId)
+      .filter(Boolean),
+  );
   const bundleById = new Map(allBundles.map((b) => [b.id, b]));
   const bundleOf = (bid: string): BoardBundle => {
     const b = bundleById.get(bid);
@@ -473,6 +485,7 @@ export async function loadEvent(id: string) {
             .filter((c) => c.car.ownerId === a.person.id && !usedCarIds.has(c.car.id))
             .map((c) => ({ carId: c.car.id, plate: c.car.plate, color: colors.get(c.car.id) ?? ("slate" as const) })),
           time: t,
+          carBound: side === "back" && carCame.has(a.person.id),
         };
       }),
       directSide: side,

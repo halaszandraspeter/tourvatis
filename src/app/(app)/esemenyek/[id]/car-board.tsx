@@ -385,7 +385,8 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
   const stepId = board.stepId;
   const there = board.directSide === "there";
   const mode = person.own ? (person.mode ?? null) : null;
-  const cars = board.cars.filter((c) => !c.eventCarId.startsWith("tmp-") && !c.locked);
+  // Their car came to the event: home in it (with others, or on their own), not in another car.
+  const cars = person.carBound ? [] : board.cars.filter((c) => !c.eventCarId.startsWith("tmp-") && !c.locked);
   const title = there ? `${person.name}: hogyan jön?` : `${person.name}: hogyan megy haza?`;
   const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
   const head = "px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground uppercase";
@@ -496,7 +497,11 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
                   </button>
                 </li>
               ))}
-              {OWN_WAYS.map((m) => {
+              {/* Their car came to the event: it goes home with them, so no other own way home. */}
+              {person.carBound && !(person.ownCars ?? []).length && (
+                <li className="px-3 py-2 text-sm text-muted-foreground">Az autója már úton van: haza is azzal megy.</li>
+              )}
+              {OWN_WAYS.filter(() => !person.carBound).map((m) => {
                 const Icon = modeIcon[m];
                 const on = m === mode;
                 return (

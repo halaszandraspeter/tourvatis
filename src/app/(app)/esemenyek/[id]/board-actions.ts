@@ -98,6 +98,20 @@ async function ownWayCovers(eventId: string, stepId: string) {
   return { side, at, moves: moves.filter((s) => (side === "there" ? at(s.id) <= at(stepId) : at(s.id) >= at(stepId))) };
 }
 
+/** Whether someone's car came to the event (on a move getting there): it has to go home with them. */
+async function carCame(eventId: string, personId: string) {
+  const all = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  const thereIds = all.filter((x) => x.kind === "move" && directSide({ id: x.id, moveType: moveType(x) }, all) === "there").map((x) => x.id);
+  if (!thereIds.length) return false;
+  const [came] = await db
+    .select({ id: schema.eventCar.id })
+    .from(schema.eventCar)
+    .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
+    .where(and(inArray(schema.eventCar.stepId, thereIds), eq(schema.car.ownerId, personId)))
+    .limit(1);
+  return Boolean(came);
+}
+
 /** Take back someone's own way on one side: the flag and the own car it brought. */
 async function clearOwnWay(eventId: string, personId: string, side: "there" | "back") {
   const [ep] = await db
@@ -244,6 +258,10 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         if ((side === "there" ? ep?.thereStepId : ep?.backStepId) === stepId) await clearOwnWay(eventId, op.personId, side);
         return finishPersonOnly(eventId, `${name}: még nincs eldöntve`);
       }
+      // Their car came to the event: it goes home with them, not on foot / by bike / by bus.
+      if (side === "back" && !op.how.startsWith("car:") && (await carCame(eventId, op.personId))) {
+        return { error: `${name} autója az eseményen van: haza is azzal megy.` };
+      }
       // Off every car of the moves this covers (and any own way chosen elsewhere on this side).
       await clearOwnWay(eventId, op.personId, side);
       for (const m of moves) await removePersonFromMove(m.id, op.personId);
@@ -353,6 +371,10 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       }
       const r = await carRow(op.eventCarId);
       if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
+      // Going home, someone whose car came to the event rides in that car, not in another one.
+      if (r.ownerId !== op.personId && (await ownWayCovers(eventId, stepId)).side === "back" && (await carCame(eventId, op.personId))) {
+        return { error: `${name} autója az eseményen van: haza is azzal megy.` };
+      }
       touchedCar = op.eventCarId;
       const joined = await ensureAttending(eventId, op.personId);
       if (op.role === "driver") {
