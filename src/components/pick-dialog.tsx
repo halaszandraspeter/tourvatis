@@ -19,12 +19,15 @@ export function PickDialog({
   groups,
   onConfirm,
   testId,
+  iconOnly = false,
 }: {
   label: string;
   title: string;
   groups: PickGroup[];
   onConfirm: (ids: string[]) => void;
   testId?: string;
+  /** a square "+" (for a section's title row); label becomes its accessible name */
+  iconOnly?: boolean;
 }) {
   const { attach, open, close: closeDialog, onTouchStart, onTouchMove, onTouchEnd } = useDialog();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -45,16 +48,22 @@ export function PickDialog({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        className="h-11 self-start border-dashed px-4 text-muted-foreground"
-        onClick={open}
-        data-testid={testId}
-      >
-        <Plus /> {label}
-      </Button>
+      {iconOnly ? (
+        <Button type="button" variant="outline" size="icon-lg" className="size-11 shrink-0" onClick={open} aria-label={label} title={label} data-testid={testId}>
+          <Plus className="size-5" />
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="h-11 self-start border-dashed px-4 text-muted-foreground"
+          onClick={open}
+          data-testid={testId}
+        >
+          <Plus /> {label}
+        </Button>
+      )}
       <dialog
         ref={attach}
         onClose={() => setPicked(new Set())}
@@ -88,7 +97,7 @@ export function PickDialog({
                         data-pick={it.label}
                         onClick={() => toggle(it.id)}
                         className={cn(
-                          "flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-muted",
+                          "flex min-h-12 w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-muted",
                           on && "bg-primary/15",
                         )}
                       >

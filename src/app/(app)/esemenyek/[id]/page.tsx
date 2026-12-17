@@ -1,10 +1,10 @@
 import { Fragment, Suspense } from "react";
 import { Clock, History } from "lucide-react";
-import { SectionTitle } from "@/components/section-title";
+import { HEAD_BUTTON, SECTION_HEAD, SectionTitle } from "@/components/section-title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, count, eq } from "drizzle-orm";
-import { AlertTriangle, Check, ExternalLink, MapPin, Pencil, Phone, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, MapPin, Pencil, Phone, Plus, TimerReset } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ChoiceSheet } from "@/components/choice-sheet";
 import { db, schema } from "@/db";
@@ -58,7 +58,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const [venues, people, me, log, allBundles, gearTemplates] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
-      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role })
+      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId })
       .from(schema.person)
       .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
@@ -235,12 +235,12 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       )}
 
       {/* Title left, actions right on one line; on phones the actions are icons only. */}
-      <div className="mb-2 flex items-center gap-2">
+      <div className={cn(SECTION_HEAD, "mt-8")}>
         <SectionTitle icon={Clock} color="sky" size="lg">Menetrend</SectionTitle>
         <form action={refreshRoutes} className="ml-auto">
           <input type="hidden" name="id" value={event.id} />
-          <SubmitButton variant="outline" label="Menetidők frissítése" className="max-sm:size-10 max-sm:min-w-0 max-sm:px-0">
-            <RefreshCw /> <span className="max-sm:sr-only">Menetidők frissítése</span>
+          <SubmitButton variant="outline" label="Menetidők újraszámolása" className={HEAD_BUTTON}>
+            <TimerReset /> <span className="max-sm:sr-only">Menetidők frissítése</span>
           </SubmitButton>
         </form>
         {/* Toggles the run sheet between reading and editing (same button to go back). */}
@@ -248,7 +248,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           href={editing ? `/esemenyek/${event.id}` : `/esemenyek/${event.id}?szerkesztes=1`}
           scroll={false}
           replace
-          className={cn(buttonVariants({ variant: editing ? "default" : "outline", size: "lg" }), "max-sm:size-10 max-sm:px-0")}
+          className={cn(buttonVariants({ variant: editing ? "default" : "outline", size: "lg" }), HEAD_BUTTON)}
           aria-pressed={editing}
           aria-label={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}
           title={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}

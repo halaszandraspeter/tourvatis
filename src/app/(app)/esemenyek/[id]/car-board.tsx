@@ -429,7 +429,7 @@ function Chip({ id, children, className }: { id: string; children: ReactNode; cl
     <div
       ref={setNodeRef}
       data-id={id}
-      className={cn("flex items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-sm", isDragging && "opacity-40", className)}
+      className={cn("relative flex min-h-11 items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-sm", isDragging && "opacity-40", className)}
     >
       <span {...listeners} {...attributes} className="cursor-grab touch-none text-muted-foreground" aria-label="Húzd át">
         <GripVertical className="size-4" />
@@ -471,6 +471,26 @@ function Drop({ id, children, className }: { id: string; children: ReactNode; cl
 }
 
 const t = (d: Date | null) => (d ? formatTime(d) : "?");
+
+const GEAR_CARD = "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30";
+
+/** A piece of gear on the board: icon and name, then its size and where it is (or comes from). */
+function GearLine({ b, sub, warn }: { b: BoardBundle; sub?: string | null; warn?: boolean }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />
+        <span className="truncate font-medium">{b.name}</span>
+      </span>
+      {(b.size || sub) && (
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+          <SizeBadge size={b.size} />
+          {sub && <span className={cn("truncate", warn ? "text-amber-800 dark:text-amber-400" : "text-muted-foreground")}>{sub}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
 
 /** Seats as boxes: people, gear spilling out of the boot, free seats, then the boot itself. */
 function SeatMap({ car, people, cargo }: { car: BoardCar; people: number; cargo: CargoInfo }) {
@@ -706,22 +726,8 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
           </span>
         )}
         {car.bundles.map((b) => (
-          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="relative min-h-11 overflow-hidden border-amber-200 bg-amber-50/70 pr-12 dark:border-amber-900 dark:bg-amber-950/30">
-            <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{b.name}</span>
-              {b.container && (
-                <span className="truncate text-xs text-muted-foreground" data-testid="container-contents">
-                  {b.contents?.length ? `benne: ${b.contents.join(", ")}` : "üres csomag"}
-                </span>
-              )}
-              {b.hint && (
-                <span className={b.warn ? "truncate text-xs text-amber-800 dark:text-amber-400" : "truncate text-xs text-muted-foreground"}>
-                  {b.hint}
-                </span>
-              )}
-            </span>
-            <SizeBadge size={b.size} />
+          <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className={cn(GEAR_CARD, "overflow-hidden pr-12")}>
+            <GearLine b={b} sub={b.hint} warn={b.warn} />
             <OpForm fields={{ op: "placeBundle", stepId, bundleId: b.bundleId, eventCarId: "" }} className="contents">
               <CornerX type="submit" label={`${b.name} kivétele`} />
             </OpForm>
@@ -1077,19 +1083,19 @@ export function MoveBoard({
             ))}
           </div>
         )}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Same cards as in the cars: full width, one per line. */}
+        <div className="flex flex-col gap-1.5" data-testid="pool-list">
           {board.moveType === "band" &&
             pool.map((p) => (
               <Chip key={p.personId} id={`person:${p.personId}`}>
-                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" /> {p.name}
-                {p.note && <span className="text-xs text-amber-800 dark:text-amber-400">· {p.note}</span>}
+                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />
+                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                {p.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{p.note}</span>}
               </Chip>
             ))}
           {board.poolBundles.map((b) => (
-            <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
-              <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" /> {b.name}
-              <SizeBadge size={b.size} />
-              {b.where && <span className="text-xs text-muted-foreground">· {b.where}</span>}
+            <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className={GEAR_CARD}>
+              <GearLine b={b} sub={b.where} />
             </Chip>
           ))}
         </div>

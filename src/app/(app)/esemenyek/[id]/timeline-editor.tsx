@@ -14,9 +14,9 @@ import { Input } from "@/components/ui/input";
 import { useDialog } from "@/components/use-dialog";
 import { movePlaceLabel, movePlaces, stepKindLabel, type MovePlace } from "@/lib/labels";
 import { iconOf } from "@/lib/step-visual";
-import { formatDuration } from "@/lib/time";
+import { formatDuration, toLocalInput } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { addStep, deleteStep, reorderSteps, unpinStep, updateStep } from "../actions";
+import { addStep, deleteStep, reorderSteps, setShowStart, unpinStep, updateStep } from "../actions";
 
 /** Same columns as the read-only run sheet (step-row.tsx). */
 const TIME_COL = "w-14 shrink-0 text-right max-sm:hidden";
@@ -82,12 +82,68 @@ function Footer({ children, onCancel }: { children: ReactNode; onCancel: () => v
 }
 
 /** The circle: when this step starts. Setting a time fixes it there ("Automatikus" lets it follow again). */
-function TimeButton({ step, run, children }: { step: EditStep; run: Run; children: ReactNode }) {
+function TimeButton({ step, run, eventId, children }: { step: EditStep; run: Run; eventId: string; children: ReactNode }) {
+  if (step.kind === "show") return <ShowTimeButton step={step} run={run} eventId={eventId}>{children}</ShowTimeButton>;
+  return <StepTimeButton step={step} run={run}>{children}</StepTimeButton>;
+}
+
+/** The concert: its start is the event's start, so the date can change too; every other step follows it. */
+function ShowTimeButton({ step, run, eventId, children }: { step: EditStep; run: Run; eventId: string; children: ReactNode }) {
+  const dialog = useDialog();
+  const [date, setDate] = useState("");
+  const [hour, setHour] = useState("");
+  const [minute, setMinute] = useState("");
+  const time = hour && minute ? `${hour}:${minute}` : "";
+  const was = toLocalInput(new Date(step.startIso));
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setDate(was.slice(0, 10));
+          setHour(was.slice(11, 13));
+          setMinute(was.slice(14, 16));
+          dialog.open();
+        }}
+        className="rounded-full focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+        aria-label={`Koncert kezdete: ${step.time || "?"} – módosítás`}
+        data-testid="edit-show-time"
+      >
+        {children}
+      </button>
+      <DialogFrame dialog={dialog} title="Koncert kezdete" testId="edit-show-sheet" className="sm:w-[min(26rem,calc(100vw-1.5rem))]">
+        <div data-scroll className="flex max-h-[65vh] flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+          <p className="text-sm text-muted-foreground">Ehhez igazodik az egész menetrend: minden lépés ennyivel tolódik.</p>
+          <Field label="Nap" htmlFor="show-date">
+            <Input id="show-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-11" />
+          </Field>
+          <TimeGrid hour={hour} minute={minute} onHour={setHour} onMinute={setMinute} />
+        </div>
+        <Footer onCancel={dialog.close}>
+          <Button
+            type="button"
+            size="lg"
+            disabled={!date || !time || `${date}T${time}` === was}
+            data-testid="edit-show-ok"
+            onClick={() => {
+              dialog.close();
+              run(() => setShowStart(fd({ eventId, date, time })));
+            }}
+          >
+            Mentés
+          </Button>
+        </Footer>
+      </DialogFrame>
+    </>
+  );
+}
+
+function StepTimeButton({ step, run, children }: { step: EditStep; run: Run; children: ReactNode }) {
   const dialog = useDialog();
   const [hour, setHour] = useState("");
   const [minute, setMinute] = useState("");
   const time = hour && minute ? `${hour}:${minute}` : "";
-  const editable = step.kind !== "move" && step.kind !== "show" && !step.skipped;
+  const editable = step.kind !== "move" && !step.skipped;
   if (!editable) return <>{children}</>;
   return (
     <>
@@ -498,7 +554,7 @@ function AddHere({ eventId, after, run, googleEnabled, first }: { eventId: strin
 }
 
 /** One row: drag handle, the circle (start time), title and duration, and the bin in place of the weather. */
-function EditRow({ step, run, googleEnabled }: { step: EditStep; run: Run; googleEnabled: boolean }) {
+function EditRow({ step, run, eventId, googleEnabled }: { step: EditStep; run: Run; eventId: string; googleEnabled: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: step.id });
   const travel = step.kind === "move";
   const icon = createElement(iconOf(step), { className: travel ? "size-4" : "size-5" });
@@ -511,19 +567,19 @@ function EditRow({ step, run, googleEnabled }: { step: EditStep; run: Run; googl
       data-label={step.label}
     >
       <span className={cn(TIME_COL, "font-mono text-base font-semibold tabular-nums", travel && "text-sky-800 dark:text-sky-300", step.skipped && "text-muted-foreground line-through")}>
-        <TimeButton step={step} run={run}>
-          <span className={cn(!travel && step.kind !== "show" && !step.skipped && "underline decoration-dashed decoration-muted-foreground/50 underline-offset-4")}>{step.time || "–"}</span>
+        <TimeButton step={step} run={run} eventId={eventId}>
+          <span className={cn(!travel && !step.skipped && "underline decoration-dashed decoration-muted-foreground/50 underline-offset-4")}>{step.time || "–"}</span>
         </TimeButton>
       </span>
       <span className={NODE_COL}>
         <span className="relative rounded-full bg-background">
-          <TimeButton step={step} run={run}>
+          <TimeButton step={step} run={run} eventId={eventId}>
             <span
               className={cn(
                 "flex items-center justify-center rounded-full",
                 travel ? "size-9 bg-sky-600 text-white" : cn("size-10 border-2", step.accent.soft, step.accent.text, step.accent.border),
                 step.skipped && "border-dashed bg-muted text-muted-foreground",
-                !travel && step.kind !== "show" && !step.skipped && "ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
+                !travel && !step.skipped && "ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
               )}
             >
               {icon}
@@ -616,7 +672,7 @@ export function TimelineEditor({ eventId, steps, googleEnabled }: { eventId: str
 function EditRowWithAdd({ step, eventId, run, googleEnabled }: { step: EditStep; eventId: string; run: Run; googleEnabled: boolean }) {
   return (
     <>
-      <EditRow step={step} run={run} googleEnabled={googleEnabled} />
+      <EditRow step={step} run={run} eventId={eventId} googleEnabled={googleEnabled} />
       <AddHere eventId={eventId} after={step} run={run} googleEnabled={googleEnabled} />
     </>
   );

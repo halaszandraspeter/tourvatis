@@ -473,7 +473,12 @@ export async function loadEvent(id: string) {
     .map((bid) => {
       const car = firstBoard?.cars.find((c) => c.bundles.some((b) => b.bundleId === bid));
       const brought = firstBoard?.broughtBy.find((b) => b.bundleId === bid);
-      return { ...bundleOf(bid), carPlate: car?.name ?? null, carColor: car?.color ?? null, broughtBy: brought?.personName ?? null };
+      // A container's items, for its opened card (as on the gear page).
+      const items = (contents.byContainer.get(bid) ?? []).flatMap((i) => {
+        const x = bundleById.get(i);
+        return x ? [{ id: x.id, name: x.name, pictureId: x.pictureId ?? null }] : [];
+      }).sort((x, y) => x.name.localeCompare(y.name, "hu"));
+      return { ...bundleOf(bid), items, carPlate: car?.name ?? null, carColor: car?.color ?? null, broughtBy: brought?.personName ?? null };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "hu"));
 

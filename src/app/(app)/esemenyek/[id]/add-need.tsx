@@ -83,7 +83,7 @@ export function AddNeed({
 
   return (
     <>
-      <Button type="button" variant="outline" size="icon-lg" onClick={open} aria-label="Hozzáadás a listához" title="Hozzáadás a listához" data-testid="need-add">
+      <Button type="button" variant="outline" size="icon-lg" className="size-11 [&_svg]:size-5" onClick={open} aria-label="Hozzáadás a listához" title="Hozzáadás a listához" data-testid="need-add">
         <Plus />
       </Button>
       <DialogFrame dialog={dialog} title={title} testId="need-add-sheet" className="sm:w-[min(32rem,calc(100vw-1.5rem))]">

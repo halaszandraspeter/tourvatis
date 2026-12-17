@@ -333,6 +333,24 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   return { ok: true };
 }
 
+/** The concert's start, from the run sheet editor (date + "HH:MM", Budapest time). */
+export async function setShowStart(fd: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const id = String(fd.get("eventId") ?? "");
+  if (!isUuid(id)) return { error: "Hibás esemény" };
+  const at = parseLocalDateTime(`${fd.get("date")}T${fd.get("time")}`);
+  if (!at) return { error: "Add meg a koncert kezdetét" };
+  const [before] = await db.select().from(schema.event).where(eq(schema.event.id, id));
+  if (!before) return { error: "Az esemény nem létezik" };
+  if (before.showStart.getTime() === at.getTime()) return { ok: true };
+  await db.update(schema.event).set({ showStart: at }).where(eq(schema.event.id, id));
+  await recomputeEvent(id);
+  await logChange("event", id, `${before.title}: koncertkezdés ${formatDateTime(before.showStart)} → ${formatDateTime(at)}`);
+  revalidatePath(`/esemenyek/${id}`);
+  revalidatePath("/esemenyek");
+  return { ok: true };
+}
+
 export async function unpinStep(fd: FormData) {
   await requireAuth();
   const row = await stepWithEvent(String(fd.get("id")));
@@ -492,6 +510,22 @@ export async function updateAttendee(_prev: ActionResult, fd: FormData): Promise
   revalidatePath(`/esemenyek/${row.event.id}`);
   revalidatePath("/");
   return { ok: true };
+}
+
+/** Several people at once (the Emberek "+"). */
+export async function addAttendees(fd: FormData) {
+  await requireAuth();
+  const eventId = String(fd.get("eventId") ?? "");
+  const ids = String(fd.get("personIds") ?? "").split(",").filter(isUuid);
+  if (!isUuid(eventId) || !ids.length) return;
+  await db
+    .insert(schema.eventPerson)
+    .values(ids.map((personId) => ({ eventId, personId })))
+    .onConflictDoUpdate({ target: [schema.eventPerson.eventId, schema.eventPerson.personId], set: { attending: true } });
+  await recomputeEvent(eventId);
+  const names = await db.select({ name: schema.person.name }).from(schema.person).where(inArray(schema.person.id, ids));
+  await logChange("event", eventId, `Résztvevő hozzáadva: ${names.map((n) => n.name).join(", ")}`);
+  revalidatePath(`/esemenyek/${eventId}`);
 }
 
 export async function addAttendee(fd: FormData) {

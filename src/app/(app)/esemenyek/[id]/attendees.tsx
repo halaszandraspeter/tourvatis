@@ -1,18 +1,18 @@
-import { Car, UserPlus } from "lucide-react";
+import { Car } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { ACCENTS } from "@/lib/colors";
 import { Users } from "lucide-react";
-import { SectionTitle } from "@/components/section-title";
+import { PAGE_SECTION, SECTION_HEAD, SectionTitle } from "@/components/section-title";
+import { AddPeople } from "./add-people";
 import type { Person } from "@/db/schema";
 import { AddressInput } from "@/components/address-input";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
-import { Button } from "@/components/ui/button";
 import type { Attendee } from "@/lib/events";
 import { hasGoogleKey } from "@/lib/google";
 import { roleLabel, travelModeLabel, travelModes } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { addAttendee, updateAttendee } from "../actions";
+import { updateAttendee } from "../actions";
 
 export { modeIcon } from "@/components/travel-mode";
 import { modeIcon } from "@/components/travel-mode";
@@ -26,7 +26,7 @@ export function AttendeeList({
 }: {
   eventId: string;
   attendees: Attendee[];
-  others: Pick<Person, "id" | "name" | "role">[];
+  others: Pick<Person, "id" | "name" | "role" | "pictureId">[];
   /** no longer shown */
   arrivalBufferMin?: number;
   meId: string;
@@ -34,8 +34,12 @@ export function AttendeeList({
 }) {
   const google = hasGoogleKey();
   return (
-    <section className="mt-6">
-      <SectionTitle icon={Users} color="indigo" size="lg" className="mb-2">Emberek</SectionTitle>
+    <section className={PAGE_SECTION}>
+      <div className={SECTION_HEAD}>
+        <SectionTitle icon={Users} color="indigo" size="lg">Emberek</SectionTitle>
+        <span className="ml-auto" />
+        {others.length > 0 && <AddPeople eventId={eventId} others={others} />}
+      </div>
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];
@@ -110,22 +114,6 @@ export function AttendeeList({
           );
         })}
       </ul>
-      {others.length > 0 && (
-        <form action={addAttendee} className="mt-2 flex gap-2">
-          <input type="hidden" name="eventId" value={eventId} />
-          <NativeSelect name="personId" defaultValue="" className="flex-1" aria-label="Résztvevő hozzáadása">
-            <option value="">Valaki más is jön…</option>
-            {others.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}{p.role === "crew" ? ` (${roleLabel.crew})` : ""}
-              </option>
-            ))}
-          </NativeSelect>
-          <Button type="submit" variant="outline">
-            <UserPlus /> Hozzáadás
-          </Button>
-        </form>
-      )}
     </section>
   );
 }
