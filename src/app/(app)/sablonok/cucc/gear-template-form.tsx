@@ -28,7 +28,7 @@ export async function GearTemplateForm({ template, selected = [], footer, note }
       {template && <input type="hidden" name="id" value={template.id} />}
       <TitleField back="/sablonok" defaultValue={template?.name} placeholder="Új cucc sablon neve" />
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium">Cuccok</legend>
+        <legend className="sr-only">Cuccok</legend>
         <GearPicker gear={gear} rows={rows} initial={selected} people={people} />
       </fieldset>
     </ActionForm>

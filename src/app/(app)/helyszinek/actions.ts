@@ -13,6 +13,7 @@ const VenueForm = z.object({
   id: z.string().optional(),
   name: reqText("Név kötelező"),
   ...addressShape,
+  address: reqText("Cím kötelező"),
   parkingNotes: optText,
   contactName: optText,
   contactPhone: optText,

@@ -24,7 +24,10 @@ const PersonForm = z.object({
   active: checkbox,
   color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   ...addressShape,
-});
+})
+  // Band members are picked up at home and called when plans change.
+  .refine((v) => v.role !== "member" || !!v.phone, { message: "Tagnál a telefon kötelező", path: ["phone"] })
+  .refine((v) => v.role !== "member" || !!v.address, { message: "Tagnál a lakcím kötelező", path: ["address"] });
 
 /**
  * An address typed by hand (not picked from the suggestions) has no coordinates. If someone

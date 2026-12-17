@@ -12,15 +12,14 @@ import { cn } from "@/lib/utils";
 const SEATS = [2, 3, 4, 5, 6, 7, 8, 9];
 const TRUNK = Array.from({ length: 10 }, (_, i) => 1.5 + i / 2); // 1,5 … 6 in halves
 
-export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.ReactNode; car?: Car; defaultOwnerId?: string }) {
+export async function CarForm({ car, footer }: { footer?: React.ReactNode; car?: Car }) {
   const members = await db
-    .select({ id: schema.person.id, name: schema.person.name, color: schema.person.color })
+    .select({ id: schema.person.id, name: schema.person.name })
     .from(schema.person)
     .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
     .orderBy(asc(schema.person.name));
 
-  const ownerRow = car ? (await db.select({ id: schema.person.id, color: schema.person.color }).from(schema.person).where(eq(schema.person.id, car.ownerId)))[0] : undefined;
-  const owner = ownerRow ?? members.find((m) => m.id === defaultOwnerId);
+  const owner = car ? (await db.select({ id: schema.person.id, color: schema.person.color }).from(schema.person).where(eq(schema.person.id, car.ownerId)))[0] : undefined;
   return (
     <ActionForm action={saveCar} footer={footer}>
       {car && <input type="hidden" name="id" value={car.id} />}
@@ -31,8 +30,11 @@ export async function CarForm({ car, defaultOwnerId, footer}: { footer?: React.R
           <Input id="plate" name="plate" defaultValue={car?.plate} required className="uppercase" placeholder="ABC-123" />
         </Field>
         <Field label="Tulajdonos" htmlFor="ownerId" required hint="Alapból ő vezeti, és az autó az ő színét kapja (Emberek).">
-          <NativeSelect id="ownerId" name="ownerId" defaultValue={car?.ownerId ?? defaultOwnerId} required>
-            <option value="">–</option>
+          {/* Starts empty ("Kié?"), which can't be picked back. */}
+          <NativeSelect id="ownerId" name="ownerId" defaultValue={car?.ownerId ?? ""} required className="invalid:text-muted-foreground">
+            <option value="" disabled hidden>
+              Kié?
+            </option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>{m.name}</option>
             ))}

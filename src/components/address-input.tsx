@@ -21,7 +21,10 @@ export function AddressInput({
   googleEnabled,
   placeholder = "Cím",
   prefix,
+  required,
 }: {
+  /** the address text must be filled in */
+  required?: boolean;
   id?: string;
   defaultAddress?: string | null;
   defaultLat?: number | null;
@@ -128,6 +131,7 @@ export function AddressInput({
           }}
           autoComplete="off"
           placeholder={placeholder}
+          required={required}
           className="pr-8"
           onChange={(e) => {
             setText(e.target.value);

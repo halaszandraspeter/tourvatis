@@ -13,8 +13,8 @@ export function VenueForm({ venue, footer}: { footer?: React.ReactNode; venue?: 
       <Field label="Név" htmlFor="name" required>
         <Input id="name" name="name" defaultValue={venue?.name} required placeholder="pl. Grizzly Music Pub" />
       </Field>
-      <Field label="Cím" htmlFor="address">
-        <AddressInput defaultAddress={venue?.address} defaultLat={venue?.lat} defaultLng={venue?.lng} googleEnabled={hasGoogleKey()} />
+      <Field label="Cím" htmlFor="address" required hint="Ide számoljuk a menetidőt.">
+        <AddressInput defaultAddress={venue?.address} defaultLat={venue?.lat} defaultLng={venue?.lng} googleEnabled={hasGoogleKey()} required />
       </Field>
       <Field label="Parkolás" htmlFor="parkingNotes">
         <Textarea id="parkingNotes" name="parkingNotes" defaultValue={venue?.parkingNotes ?? ""} placeholder="pl. hátsó udvar, kapukód 1234; utána a szemközti parkolóba" />
