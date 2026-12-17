@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { boardAction, boardFormAction } from "./board-actions";
 import { PickDialog, type PickItem } from "@/components/pick-dialog";
 import { useLongPress } from "@/components/use-long-press";
+import { CarGearPicker } from "@/components/car-gear-picker";
 
 type Person = BoardPerson;
 /** Active people not coming yet; choosing one in a car adds them to the event. */
@@ -213,6 +214,7 @@ function applyMove(board: Board, m: Move): Board {
   let bundle: BoardBundle | undefined =
     board.poolBundles.find((b) => b.bundleId === m.bundleId) ??
     board.otherBundles.find((b) => b.bundleId === m.bundleId) ??
+    board.hereBundles.find((b) => b.bundleId === m.bundleId) ??
     [...(board.keepable?.cameBack ?? []), ...(board.keepable?.other ?? [])].find((b) => b.bundleId === m.bundleId);
   for (const c of cars) {
     const i = c.bundles.findIndex((b) => b.bundleId === m.bundleId);
@@ -511,6 +513,8 @@ const gearItem = (b: BoardBundle, where?: string | null): PickItem => ({
   id: b.bundleId,
   label: b.name,
   sub: where ?? null,
+  ownerId: b.ownerId,
+  ownerName: b.ownerName,
   gear: { pictureId: b.pictureId ?? null, container: Boolean(b.container), size: b.size ?? null, contents: b.contentItems },
 });
 
@@ -879,21 +883,21 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
             </OpForm>
           </Chip>
         ))}
-        <PickDialog
-          label="cucc"
+        <CarGearPicker
           title={keeping ? `Bent marad: ${car.name}` : `Cucc: ${car.name}`}
           testId="add-gear"
-          // Only gear from the event's needed list (going home: what came back with us).
-          groups={keeping && board.keepable ? [
-            { title: "Most jött vissza", items: board.keepable.cameBack.map((b) => gearItem(b)) },
-          ] : [
-            { title: "Nincs beosztva", items: board.poolBundles.map((b) => gearItem(b, b.where)) },
-            {
-              title: "Valaki hozza otthonról",
-              items: board.broughtBy.map((b) => ({ id: b.bundleId, label: b.name, sub: `${b.personName} hozza`, gear: { pictureId: null, container: false, size: null } })),
-            },
-            { title: "Másik autóból", items: otherCars.flatMap((o) => o.bundles.map((b) => gearItem(b, o.name))) },
-          ]}
+          // Koncertre: the needed list (going home: what came back with us).
+          concert={
+            keeping && board.keepable
+              ? board.keepable.cameBack.map((b) => gearItem(b))
+              : [
+                  ...board.poolBundles.map((b) => gearItem(b, b.where)),
+                  ...board.broughtBy.map((b) => ({ id: b.bundleId, label: b.name, sub: `${b.personName} hozza`, gear: { pictureId: null, container: false, size: null } })),
+                  ...otherCars.flatMap((o) => o.bundles.map((b) => gearItem(b, `${o.name} autóban`))),
+                ]
+          }
+          // Minden: whatever is where this trip starts, not in this car yet.
+          all={board.hereBundles.filter((b) => !car.bundles.some((x) => x.bundleId === b.bundleId)).map((b) => gearItem(b, b.where ? `${b.where} autóban` : null))}
           onConfirm={(bundleIds) => run?.({ op: "placeBundles", stepId, eventCarId: car.eventCarId, bundleIds: bundleIds.join(",") })}
         />
         {cargo.unknown > 0 && (

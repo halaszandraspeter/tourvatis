@@ -18,7 +18,16 @@ export type PickGear = {
   /** containers: what's inside (same names are shown once, with "2 db") */
   contents?: { name: string; pictureId: string | null }[];
 };
-export type PickItem = { id: string; label: string; sub?: string | null; avatar?: ReactNode; gear?: PickGear };
+export type PickItem = {
+  id: string;
+  label: string;
+  sub?: string | null;
+  avatar?: ReactNode;
+  gear?: PickGear;
+  /** gear: whose it is (null: közös; undefined: not known) */
+  ownerId?: string | null;
+  ownerName?: string | null;
+};
 export type PickGroup = { title: string; items: PickItem[] };
 
 /**
@@ -160,7 +169,7 @@ export function PickDialog({
  * A piece of gear to tick: the whole card toggles. Chosen ones are fully there with an amber frame
  * and a tick; the rest a little muted (as on the gear template picker).
  */
-function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: PickGear; on: boolean; onToggle: () => void }) {
+export function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: PickGear; on: boolean; onToggle: () => void }) {
   const inside = gear.container ? groupSame(gear.contents ?? []) : [];
   return (
     <li>

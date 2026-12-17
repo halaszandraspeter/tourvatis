@@ -51,6 +51,9 @@ export type BoardBundle = {
   contentItems?: { name: string; pictureId: string | null }[];
   /** items: names of the containers they are in */
   inside?: string[];
+  /** whose it is (null: közös) */
+  ownerId?: string | null;
+  ownerName?: string | null;
 };
 export type BoardCar = {
   eventCarId: string;
@@ -97,6 +100,12 @@ export type Board = {
   poolBundles: (BoardBundle & { where?: string })[];
   /** Gear not on the event's list, offered in the "+ cucc" menus only. */
   otherBundles: BoardBundle[];
+  /**
+   * "+ cucc" → Minden: every container and every item in no container that is where this move
+   * starts (brought here by an earlier trip, kept here, or in one of this move's cars).
+   * `where`: the car of this move it is in now.
+   */
+  hereBundles: (BoardBundle & { where?: string })[];
   /** Gear at the home of someone travelling on their own: they bring it. */
   broughtBy: { bundleId: string; name: string; personName: string }[];
   /** Move instructions for packing (first gear move only). */
@@ -146,8 +155,11 @@ export async function loadEvent(id: string) {
           pictureId: schema.bundle.pictureId,
           home: schema.bundle.home,
           homePersonId: schema.bundle.homePersonId,
+          ownerId: schema.bundle.ownerId,
+          ownerName: schema.person.name,
         })
         .from(schema.bundle)
+        .leftJoin(schema.person, eq(schema.bundle.ownerId, schema.person.id))
         .orderBy(asc(schema.bundle.name)),
       db.select().from(schema.eventBundle).where(eq(schema.eventBundle.eventId, id)),
       projectedLocations(id),
@@ -220,6 +232,8 @@ export async function loadEvent(id: string) {
             })
           : undefined,
       inside: b?.kind === "item" ? names(contents.byItem.get(bid)) : undefined,
+      ownerId: b?.ownerId ?? null,
+      ownerName: b?.ownerName ?? null,
     };
   };
   const needed = new Set(needRows.map((n) => n.bundleId));
@@ -336,6 +350,34 @@ export async function loadEvent(id: string) {
     const covered = (bid: string) => insideAny(bid, wantedIds, contents) || insideAny(bid, bundledHere, contents);
     const unbundled = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && wanted(b.id) && !covered(b.id)) : [];
     const others = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && (!wanted(b.id) || covered(b.id))) : [];
+    // Where each piece of gear is when this move starts, to offer only what's actually here.
+    const placeKey = (p: string | null | undefined, s: ComputedStep) => (p === "custom" ? `custom:${(s.placeAddress ?? "").trim().toLowerCase()}` : (p ?? ""));
+    const herePlace = placeKey(step.moveFrom, step);
+    // Gear trips before this move (going home isn't a gear trip itself, so go by the run sheet's order).
+    const order = new Map(timeline.steps.map((x, i) => [x.id, i]));
+    const earlierMoves = gearMoves.filter((g) => (order.get(g.id) ?? 0) < (order.get(step.id) ?? 0));
+    const lastTrip = new Map<string, number>();
+    earlierMoves.forEach((m, i) => eventBundles.filter((b) => b.stepId === m.id).forEach((b) => lastTrip.set(b.bundleId, i)));
+    const moveCarIds = new Set(moveCars.flatMap((c) => (c.carId ? [c.carId] : [])));
+    const carOfHere = new Map(here.flatMap((b) => {
+      const c = boardCars.find((x) => x.eventCarId === b.eventCarId);
+      return c ? [[b.bundleId, c.name] as const] : [];
+    }));
+    const isHere = (bid: string): boolean => {
+      if (bundledHere.has(bid)) return true;
+      // Carried on an earlier trip (itself or in a container): it's where that trip went.
+      const i = Math.max(-1, ...[bid, ...(contents.byItem.get(bid) ?? [])].map((x) => lastTrip.get(x) ?? -1));
+      if (i >= 0) return placeKey(earlierMoves[i].moveTo, earlierMoves[i]) === herePlace;
+      const loc = locBeforeBand(bid) ?? { type: "practice_room" as const };
+      if (loc.type === "car") return moveCarIds.has(loc.carId);
+      if (loc.type === "person_home") return herePlace === "homes";
+      return herePlace === "practice_room";
+    };
+    const hereBundles = gear || step.moveType === "disperse"
+      ? allBundles
+          .filter((b) => (b.kind === "container" || !(contents.byItem.get(b.id) ?? []).length) && isHere(b.id))
+          .map((b) => ({ ...bundleOf(b.id), where: carOfHere.get(b.id) }))
+      : [];
     const plans = plansByStep.get(step.id);
     const pool = attending.filter((a) => !placed.has(a.person.id) && !(step.moveType === "band" && a.ep.goesDirect));
     const setsMode = step.moveType !== "band" || !timeline.steps.some((s) => s.moveType === "gather" && s.skipReason === null);
@@ -383,6 +425,7 @@ export async function loadEvent(id: string) {
         .filter((b) => !brought.has(b.id))
         .map((b) => ({ ...bundleOf(b.id), where: isFirstGear ? nameLoc(locBeforeBand(b.id) ?? null) : undefined })),
       otherBundles: others.map((b) => bundleOf(b.id)),
+      hereBundles,
       broughtBy,
       instructions,
       availableCars: allCars

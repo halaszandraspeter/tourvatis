@@ -17,9 +17,9 @@ type Named = { id: string; name: string };
 type Tipus = "" | "container" | "item";
 export type FilterOption = { value: string; label: string; n: number };
 
-const SELECT =
+export const SELECT =
   "h-10 w-full appearance-none truncate rounded-xl border bg-transparent pr-7 pl-9 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
-const ON = "border-amber-600 text-amber-700 dark:text-amber-300";
+export const ON = "border-amber-600 text-amber-700 dark:text-amber-300";
 
 /** An option list without the empty ones (the "all" option and the current choice always stay). */
 const nonEmpty = (opts: FilterOption[], current: string) => opts.filter((o) => o.value === "" || o.n > 0 || o.value === current);
