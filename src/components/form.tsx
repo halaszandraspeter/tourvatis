@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonLabel } from "@/components/busy";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
@@ -155,8 +156,8 @@ export function SubmitButton({
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" variant={variant} disabled={pending || disabled} className={cn("self-start min-w-28", className)} aria-label={label} title={label}>
-      {pending ? "…" : children}
+    <Button type="submit" size="lg" variant={variant} disabled={pending || disabled} className={cn("relative self-start min-w-28", className)} aria-label={label} title={label} aria-busy={pending}>
+      <ButtonLabel pending={pending}>{children}</ButtonLabel>
     </Button>
   );
 }

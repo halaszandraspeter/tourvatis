@@ -38,6 +38,23 @@ export function useBusy() {
   );
 }
 
+/**
+ * A button's label while its action runs: a spinning circle in the label's place. The label stays
+ * (invisible), so the button keeps its size. The button needs `relative`.
+ */
+export function ButtonLabel({ pending, children }: { pending: boolean; children: ReactNode }) {
+  return (
+    <>
+      <span className={cn("inline-flex items-center gap-1.5", pending && "invisible")}>{children}</span>
+      {pending && (
+        <span className="absolute inset-0 flex items-center justify-center" role="status" aria-label="Folyamatban…">
+          <Loader2 className="size-5 animate-spin" aria-hidden />
+        </span>
+      )}
+    </>
+  );
+}
+
 /** A time that the server recalculates: a small spinner while that is under way. */
 export function LiveTime({ children, className }: { children: ReactNode; className?: string }) {
   const busy = useBusy();

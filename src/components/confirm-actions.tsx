@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonLabel } from "@/components/busy";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -30,8 +31,10 @@ export function DeleteButton({
   return (
     <>
       <span className="flex flex-col gap-1">
-        <Button type="button" variant="outline" size="lg" className="self-start text-destructive hover:text-destructive" onClick={dialog.open} disabled={pending} data-testid={testId}>
-          <Trash2 /> {pending ? "…" : "Törlés"}
+        <Button type="button" variant="outline" size="lg" className="relative self-start text-destructive hover:text-destructive" onClick={dialog.open} disabled={pending} aria-busy={pending} data-testid={testId}>
+          <ButtonLabel pending={pending}>
+            <Trash2 /> Törlés
+          </ButtonLabel>
         </Button>
         {error && (
           <span role="alert" className="max-w-56 text-xs text-destructive">
