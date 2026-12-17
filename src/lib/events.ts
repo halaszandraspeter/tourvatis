@@ -287,6 +287,8 @@ export async function loadEvent(id: string) {
     };
   };
   const needed = new Set(needRows.map((n) => n.bundleId));
+  // Unticked under "Otthonról hozzák": stays at home, so no card asks for it or offers it.
+  const leftHome = new Set(allBundles.filter((b) => b.home === "person_home" && !homeChoice.bring(b.id)).map((b) => b.id));
   const gearMoves = active.filter((s) => carriesGear(s));
   const firstGear = gearMoves[0] ?? null;
   const moveSteps = timeline.steps.filter((s) => s.kind === "move");
@@ -415,13 +417,13 @@ export async function loadEvent(id: string) {
     const earlierGear = new Set(eventBundles.filter((b) => earlierIds.has(b.stepId)).map((b) => b.bundleId));
     // Asked for: the gear list (or everything without one); on later moves whatever came along too.
     const wanted = (bid: string) =>
-      !goneHome.has(bid) && (needed.size ? needed.has(bid) || earlierGear.has(bid) : !earlierGear.size || earlierGear.has(bid));
+      !goneHome.has(bid) && !leftHome.has(bid) && (gatherLoad.has(bid) || (needed.size ? needed.has(bid) || earlierGear.has(bid) : !earlierGear.size || earlierGear.has(bid)));
     // An item travels inside its container: it isn't asked for on its own when one of its
     // containers is wanted or already packed on this move.
     const wantedIds = new Set(allBundles.filter((b) => wanted(b.id)).map((b) => b.id));
     const covered = (bid: string) => insideAny(bid, wantedIds, contents) || insideAny(bid, bundledHere, contents);
     const unbundled = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && wanted(b.id) && !covered(b.id)) : [];
-    const others = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && (!wanted(b.id) || covered(b.id))) : [];
+    const others = gear ? allBundles.filter((b) => !bundledHere.has(b.id) && !leftHome.has(b.id) && (!wanted(b.id) || covered(b.id))) : [];
     // Where each piece of gear is when this move starts, to offer only what's actually here.
     const placeKey = (p: string | null | undefined, s: ComputedStep) => (p === "custom" ? `custom:${(s.placeAddress ?? "").trim().toLowerCase()}` : (p ?? ""));
     const herePlace = placeKey(step.moveFrom, step);

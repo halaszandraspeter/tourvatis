@@ -114,6 +114,15 @@ async function carCame(eventId: string, personId: string) {
   return Boolean(came);
 }
 
+/** Put into a car by hand: a thing left at home ("Otthonról hozzák") comes after all. */
+async function bringAnyway(eventId: string, bundleIds: string[]) {
+  if (!bundleIds.length) return;
+  await db
+    .update(schema.eventHomeGear)
+    .set({ bring: true })
+    .where(and(eq(schema.eventHomeGear.eventId, eventId), inArray(schema.eventHomeGear.bundleId, bundleIds)));
+}
+
 /** Take back someone's own way on one side: the flag and the own car it brought. */
 async function clearOwnWay(eventId: string, personId: string, side: "there" | "back") {
   const [ep] = await db
@@ -464,6 +473,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
       if (!r.ec.carId) return { error: "Cuccot csak rendszámos autóba lehet tenni" };
       const names: string[] = [];
+      await bringAnyway(eventId, op.bundleIds);
       for (const bundleId of op.bundleIds) {
         await db.delete(schema.eventBundle).where(and(eq(schema.eventBundle.stepId, stepId), eq(schema.eventBundle.bundleId, bundleId)));
         await db.insert(schema.eventBundle).values({ eventId, stepId, bundleId, eventCarId: op.eventCarId });
@@ -497,6 +507,7 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         const r = await carRow(op.eventCarId);
         if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
         if (!r.ec.carId) return { error: "Cuccot csak rendszámos autóba lehet tenni" };
+        await bringAnyway(eventId, [op.bundleId]);
         await db.insert(schema.eventBundle).values({ eventId, stepId, bundleId: op.bundleId, eventCarId: op.eventCarId });
         summary = `${b?.name ?? "?"} → ${r.name}`;
       } else summary = `${b?.name ?? "?"} kivéve`;
