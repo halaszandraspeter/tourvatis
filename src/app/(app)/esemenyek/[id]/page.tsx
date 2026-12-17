@@ -263,6 +263,35 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
         {event.routesNote && <span className="text-amber-800 dark:text-amber-400"> {event.routesNote}</span>}
       </p>
+      {(() => {
+        // Trips to / from "Egyéb hely" (e.g. a template's hotel) need the address on the event.
+        const google = hasGoogleKey();
+        const missing = timeline.steps.filter(
+          (s) =>
+            s.moveType === "band" &&
+            s.skipReason === null &&
+            (s.moveFrom === "custom" || s.moveTo === "custom") &&
+            (!s.placeAddress?.trim() || (google && s.placeLat == null)),
+        );
+        if (!missing.length) return null;
+        return (
+          <div role="alert" data-testid="missing-place" className="mb-3 flex gap-2.5 rounded-xl border border-amber-500/60 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <p>
+                <span className="font-medium">Add meg az egyéb hely címét</span>{" "}
+                ({missing.map((s) => stepLabel(s)).join(", ")}). Amíg nincs meg, erre az útra nem számolunk menetidőt és útvonalat, csak becsült idővel tervezünk.
+              </p>
+              {!editing && (
+                <Link href={`/esemenyek/${event.id}?szerkesztes=1`} scroll={false} replace className="w-fit font-medium underline underline-offset-2">
+                  Cím megadása a menetrendben
+                </Link>
+              )}
+              {editing && <p className="text-xs opacity-80">Koppints az utazás nevére, és válaszd ki a címet.</p>}
+            </div>
+          </div>
+        );
+      })()}
       {timeline.preload && (
         <div className="mb-2 rounded-xl border border-dashed px-3 py-2.5 text-sm">
           <span className="font-medium capitalize">{formatDayLong(timeline.preload.start)}</span>

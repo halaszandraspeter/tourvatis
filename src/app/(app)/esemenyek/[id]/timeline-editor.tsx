@@ -4,7 +4,7 @@ import { createElement, useOptimistic, useState, useTransition, type ReactNode }
 import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowRight, GripVertical, Pin, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, GripVertical, Pin, Plus, Trash2 } from "lucide-react";
 import { AddressInput } from "@/components/address-input";
 import { LiveTime, useReportBusy } from "@/components/busy";
 import { TimeGrid } from "@/components/datetime24";
@@ -353,6 +353,11 @@ function TitleButton({ step, run, googleEnabled }: { step: EditStep; run: Run; g
         {step.route && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             {step.route.split(" → ")[0]} <ArrowRight className="size-3" aria-hidden /> {step.route.split(" → ")[1]}
+          </span>
+        )}
+        {travel && (step.moveFrom === "custom" || step.moveTo === "custom") && !step.placeAddress?.trim() && (
+          <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="place-needed">
+            <AlertTriangle className="size-3" aria-hidden /> Cím kell
           </span>
         )}
       </button>
