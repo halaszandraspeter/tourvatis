@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MapPin, Search, User, X } from "lucide-react";
+import { ArrowDownWideNarrow, MapPin, Search, User, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** What the filters look at. */
@@ -30,19 +30,23 @@ export function useGearFilter() {
   const [hol, setHol] = useState("");
   const [kie, setKie] = useState("");
   const [q, setQ] = useState("");
+  /** "" = by size (bigger first), then name; "nev" = by name */
+  const [sort, setSort] = useState<"" | "nev">("");
   const needle = q.trim().toLocaleLowerCase("hu");
-  const match = (g: FilterGear) =>
-    (!tipus || g.kind === tipus) &&
+  /** the name search alone */
+  const hit = (g: { name: string }) => !needle || g.name.toLocaleLowerCase("hu").includes(needle);
+  /** where it lives and whose it is */
+  const placeAndOwner = (g: FilterGear) =>
     (!hol || (hol === "practice_room" ? g.home === "practice_room" : g.home === "person_home" && g.homePersonId === hol)) &&
-    (!kie || (kie === "kozos" ? g.ownerId == null : g.ownerId === kie)) &&
-    (!needle || g.name.toLocaleLowerCase("hu").includes(needle));
+    (!kie || (kie === "kozos" ? g.ownerId == null : g.ownerId === kie));
+  const match = (g: FilterGear) => (!tipus || g.kind === tipus) && placeAndOwner(g) && hit(g);
   const reset = () => {
     setTipus("");
     setHol("");
     setKie("");
     setQ("");
   };
-  return { tipus, setTipus, hol, setHol, kie, setKie, q, setQ, match, reset, active: Boolean(tipus || hol || kie || needle) };
+  return { tipus, setTipus, hol, setHol, kie, setKie, q, setQ, sort, setSort, hit, placeAndOwner, match, reset, active: Boolean(tipus || hol || kie || needle) };
 }
 export type GearFilterState = ReturnType<typeof useGearFilter>;
 
@@ -50,7 +54,23 @@ export type GearFilterState = ReturnType<typeof useGearFilter>;
  * Type (segmented), where it lives, whose it is (both the phone's own picker) and a name search.
  * Only places and owners that some gear actually has are offered.
  */
-export function GearFilters({ f, gear, people, className }: { f: GearFilterState; gear: FilterGear[]; people: Named[]; className?: string }) {
+export function GearFilters({
+  f,
+  gear,
+  people,
+  counts,
+  withSort,
+  className,
+}: {
+  f: GearFilterState;
+  gear: FilterGear[];
+  people: Named[];
+  /** how many each type tab would show (as on the gear page) */
+  counts?: Record<"" | "container" | "item", number>;
+  /** the Méret / Név order switch next to the search */
+  withSort?: boolean;
+  className?: string;
+}) {
   const nameOf = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
   const byName = (a: string, b: string) => (nameOf.get(a) ?? "").localeCompare(nameOf.get(b) ?? "", "hu");
   const homes = [...new Set(gear.flatMap((g) => (g.home === "person_home" && g.homePersonId ? [g.homePersonId] : [])))].sort(byName);
@@ -66,11 +86,12 @@ export function GearFilters({ f, gear, people, className }: { f: GearFilterState
             aria-checked={f.tipus === t.value}
             onClick={() => f.setTipus(t.value)}
             className={cn(
-              "flex min-h-9 items-center justify-center rounded-lg px-2 text-sm font-medium",
+              "flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium",
               f.tipus === t.value ? "bg-amber-600 text-white shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
+            {counts && <span className={cn("text-xs tabular-nums", f.tipus === t.value ? "opacity-80" : "opacity-60")}>{counts[t.value]}</span>}
           </button>
         ))}
       </div>
@@ -98,7 +119,8 @@ export function GearFilters({ f, gear, people, className }: { f: GearFilterState
           </select>
         </label>
       </div>
-      <label className="relative flex min-w-0 items-center">
+      <div className="flex gap-2">
+      <label className="relative flex min-w-0 flex-[3] items-center">
         <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
         <input
           value={f.q}
@@ -114,6 +136,17 @@ export function GearFilters({ f, gear, people, className }: { f: GearFilterState
           </button>
         )}
       </label>
+      {withSort && (
+        <label className="relative flex min-w-0 flex-[2] items-center">
+          <ArrowDownWideNarrow className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
+          <span className="sr-only">Sorrend</span>
+          <select value={f.sort} onChange={(e) => f.setSort(e.target.value as "" | "nev")} className={SELECT} data-testid="filter-sort">
+            <option value="">Méret</option>
+            <option value="nev">Név</option>
+          </select>
+        </label>
+      )}
+      </div>
     </div>
   );
 }
