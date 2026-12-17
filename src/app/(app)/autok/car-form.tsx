@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Car } from "@/db/schema";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
@@ -16,7 +16,7 @@ export async function CarForm({ car, footer }: { footer?: React.ReactNode; car?:
   const members = await db
     .select({ id: schema.person.id, name: schema.person.name })
     .from(schema.person)
-    .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
+    .where(eq(schema.person.role, "member"))
     .orderBy(asc(schema.person.name));
 
   const owner = car ? (await db.select({ id: schema.person.id, color: schema.person.color }).from(schema.person).where(eq(schema.person.id, car.ownerId)))[0] : undefined;

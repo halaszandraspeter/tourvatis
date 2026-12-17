@@ -25,7 +25,7 @@ export function PersonForm({ person, footer}: { footer?: React.ReactNode; person
       <PictureInput pictureId={person?.pictureId} round kind="person" placeholderText={person ? initials(person.name) : undefined} placeholderClass={person ? personPlaceholder(person) : undefined} />
       <RoleFields
         role={person?.role ?? "member"}
-        active={person?.active ?? true}
+        comesByDefault={person?.role === "crew" ? person.comesByDefault : false}
         phone={person?.phone ?? ""}
         address={person?.address ?? null}
         lat={person?.lat ?? null}

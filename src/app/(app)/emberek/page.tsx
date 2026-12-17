@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, desc } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { Map as MapIcon, MapPin, Phone } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { db, schema } from "@/db";
@@ -16,7 +16,7 @@ export default async function PeoplePage() {
   const people = await db
     .select()
     .from(schema.person)
-    .orderBy(desc(schema.person.active), asc(schema.person.role), asc(schema.person.name));
+    .orderBy(asc(schema.person.role), asc(schema.person.name));
 
   return (
     <>
@@ -28,12 +28,12 @@ export default async function PeoplePage() {
           {people.map((p) => {
             const addr = p.address ? splitAddress(p.address) : null;
             return (
-              <div key={p.id} data-person={p.name} className={cn("overflow-hidden rounded-xl border bg-card shadow-sm dark:border-white/10", !p.active && "opacity-70")}>
+              <div key={p.id} data-person={p.name} className={cn("overflow-hidden rounded-xl border bg-card shadow-sm dark:border-white/10")}>
                 <Link href={`/emberek/${p.id}`} className="flex items-center gap-3 px-3 py-3 hover:bg-muted/40">
-                  <Avatar name={p.name} seed={p.id} pictureId={p.pictureId} color={p.color} size="lg" className={p.active ? "" : "grayscale"} />
+                  <Avatar name={p.name} seed={p.id} pictureId={p.pictureId} color={p.color} size="lg" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="flex items-start gap-2">
-                      <span className={cn("min-w-0 flex-1 truncate text-base font-semibold", !p.active && "text-muted-foreground line-through")}>{p.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-base font-semibold">{p.name}</span>
                       <Badge variant={p.role === "member" ? "default" : "secondary"} className="shrink-0">
                         {roleLabel[p.role]}
                       </Badge>

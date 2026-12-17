@@ -21,7 +21,7 @@ const PersonForm = z.object({
   phone: optText,
   // No longer asked on the form: how someone travels is chosen per event.
   travelMode: z.enum(travelModes).optional(),
-  active: checkbox,
+  comesByDefault: checkbox,
   color: z.string().transform((v) => (v in ACCENTS ? v : null)).catch(null),
   ...addressShape,
 })
@@ -47,7 +47,9 @@ export async function savePerson(_prev: ActionResult, fd: FormData): Promise<Act
   await requireAuth();
   const parsed = parseForm(PersonForm, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { id, address, ...rest } = parsed.data;
+  const { id, address, ...data } = parsed.data;
+  // Members always come by default; for crew it's the box on the form.
+  const rest = { ...data, comesByDefault: data.role === "member" || data.comesByDefault };
   let { lat, lng } = parsed.data;
   if (address && (lat == null || lng == null)) {
     const same = await coordsFromSameAddress(address);
@@ -70,8 +72,8 @@ export async function savePerson(_prev: ActionResult, fd: FormData): Promise<Act
   } else {
     const [p] = await db.insert(schema.person).values(values).returning({ id: schema.person.id });
     await logChange("person", p.id, `Új személy: ${values.name}`);
-    // A new band member comes to the upcoming gigs too (as events add all members when created).
-    if (values.role === "member" && values.active) {
+    // Someone who comes by default comes to the upcoming gigs too (as events add them when created).
+    if (values.comesByDefault) {
       const upcoming = await db.select({ id: schema.event.id }).from(schema.event).where(gte(schema.event.showStart, upcomingCutoff()));
       if (upcoming.length) {
         await db

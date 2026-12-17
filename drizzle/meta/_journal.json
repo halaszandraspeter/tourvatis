@@ -120,6 +120,20 @@
       "when": 1797512150278,
       "tag": "0016_drop_unused_buffers",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797514525497,
+      "tag": "0017_person_comes_by_default",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797514586775,
+      "tag": "0018_drop_person_active",
+      "breakpoints": true
     }
   ]
 }

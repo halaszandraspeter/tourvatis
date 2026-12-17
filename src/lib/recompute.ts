@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { bandMoveMinutes, disperseStart, gatherDeadline, type PlanVehicle } from "./moves";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
@@ -331,12 +331,12 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
   await regenerateEventMoves(event, timeline);
 }
 
-/** Add all active members to an event (used on creation). */
+/** Add everyone who comes by default (every member, and crew who chose so) to an event (used on creation). */
 export async function addDefaultAttendees(eventId: string) {
   const members = await db
     .select({ id: schema.person.id })
     .from(schema.person)
-    .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)));
+    .where(eq(schema.person.comesByDefault, true));
   if (members.length) {
     await db
       .insert(schema.eventPerson)

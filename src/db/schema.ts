@@ -76,7 +76,11 @@ export const person = pgTable("person", {
   phone: text(),
   ...address("home_"),
   travelMode: travelMode("travel_mode").notNull().default("DRIVE"),
-  active: boolean().notNull().default(true),
+  /**
+   * Added to new events by default. Members always are (someone who leaves is deleted); for crew /
+   * guests it's a choice.
+   */
+  comesByDefault: boolean("comes_by_default").notNull().default(true),
   /** Palette key for telling people (and their cars) apart on screen; null = automatic. */
   color: text(),
   ...timestamps,

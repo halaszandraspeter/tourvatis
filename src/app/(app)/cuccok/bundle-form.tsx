@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Bundle, GearKind } from "@/db/schema";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
@@ -17,12 +17,11 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
     db
       .select({ id: schema.person.id, name: schema.person.name })
       .from(schema.person)
-      .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
+      .where(eq(schema.person.role, "member"))
       .orderBy(asc(schema.person.name)),
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId, color: schema.person.color })
       .from(schema.person)
-      .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
   ]);
 

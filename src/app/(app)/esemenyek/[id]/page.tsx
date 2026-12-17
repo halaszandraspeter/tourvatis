@@ -60,7 +60,6 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
     db
       .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId, color: schema.person.color })
       .from(schema.person)
-      .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
     requireMe(),
     loadLog({ entityId: id, limit: 8 }),

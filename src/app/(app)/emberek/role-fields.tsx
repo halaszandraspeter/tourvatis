@@ -12,7 +12,7 @@ import { roleLabel, roles, type Role } from "@/lib/labels";
  */
 export function RoleFields({
   role: initialRole,
-  active,
+  comesByDefault,
   phone,
   address,
   lat,
@@ -20,7 +20,8 @@ export function RoleFields({
   googleEnabled,
 }: {
   role: Role;
-  active: boolean;
+  /** crew only: added to new events by default */
+  comesByDefault: boolean;
   phone: string;
   address: string | null;
   lat: number | null;
@@ -38,10 +39,13 @@ export function RoleFields({
           ))}
         </NativeSelect>
       </Field>
-      <label className="-mt-1 flex items-center gap-2 text-sm">
-        <input type="checkbox" name="active" defaultChecked={active} className="size-4 accent-amber-600" />
-        Aktív (új eseményeknél alapból jön)
-      </label>
+      {/* Members always come to new events (someone who leaves is deleted); crew only when ticked. */}
+      {!member && (
+        <label className="-mt-1 flex items-center gap-2 text-sm" data-testid="comes-by-default">
+          <input type="checkbox" name="comesByDefault" defaultChecked={comesByDefault} className="size-4 accent-amber-600" />
+          Alapból jön az új eseményekre
+        </label>
+      )}
       <Field label="Telefon" htmlFor="phone" required={member}>
         <Input id="phone" name="phone" type="tel" defaultValue={phone} required={member} />
       </Field>

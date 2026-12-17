@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ActionForm, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ export default async function WhoAmIPage() {
     db
       .select()
       .from(schema.person)
-      .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
+      .where(eq(schema.person.role, "member"))
       .orderBy(asc(schema.person.name)),
     getMe(),
   ]);
