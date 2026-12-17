@@ -71,15 +71,9 @@ const baseFields = (s: EditStep) => ({
 });
 
 const sheetBody = "flex flex-col gap-4 p-4";
-function Footer({ children, onCancel }: { children: ReactNode; onCancel: () => void }) {
-  return (
-    <div className="flex justify-end gap-2 border-t px-4 py-3">
-      <Button type="button" variant="ghost" size="lg" onClick={onCancel}>
-        Mégse
-      </Button>
-      {children}
-    </div>
-  );
+/** A sheet's bottom row: just the action (closing is a swipe down, back, or the X). */
+function Footer({ children }: { children: ReactNode }) {
+  return <div className="flex justify-end gap-2 border-t px-4 py-3">{children}</div>;
 }
 
 /** The circle: when this step starts. Setting a time fixes it there ("Automatikus" lets it follow again). */
@@ -120,7 +114,7 @@ function ShowTimeButton({ step, run, eventId, children }: { step: EditStep; run:
           </Field>
           <TimeGrid hour={hour} minute={minute} onHour={setHour} onMinute={setMinute} />
         </div>
-        <Footer onCancel={dialog.close}>
+        <Footer>
           <Button
             type="button"
             size="lg"
@@ -175,7 +169,7 @@ function StepTimeButton({ step, run, children }: { step: EditStep; run: Run; chi
           </p>
           <TimeGrid hour={hour} minute={minute} onHour={setHour} onMinute={setMinute} />
         </div>
-        <Footer onCancel={dialog.close}>
+        <Footer>
           {step.pinned && (
             <Button
               type="button"
@@ -259,7 +253,7 @@ function DurationButton({ step, run }: { step: EditStep; run: Run }) {
               <Input id={`dur-${step.id}`} type="number" inputMode="numeric" min={0} max={24 * 60} value={min} onChange={(e) => setMin(e.target.value)} className="w-28" />
             </Field>
           </div>
-          <Footer onCancel={dialog.close}>
+          <Footer>
             <Button type="submit" size="lg" disabled={!valid || n === step.durationMin} data-testid="edit-duration-ok">
               Mentés
             </Button>
@@ -385,7 +379,7 @@ function TitleButton({ step, run, googleEnabled }: { step: EditStep; run: Run; g
             {travel && <PlaceFields step={step} googleEnabled={googleEnabled} from={from} to={to} setFrom={setFrom} setTo={setTo} idp={`edit-${step.id}`} />}
             {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           </div>
-          <Footer onCancel={dialog.close}>
+          <Footer>
             <Button type="submit" size="lg" data-testid="edit-title-ok">
               Mentés
             </Button>
@@ -548,7 +542,7 @@ function AddHere({ eventId, after, run, googleEnabled, first }: { eventId: strin
             )}
             {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           </div>
-          <Footer onCancel={dialog.close}>
+          <Footer>
             <Button type="submit" size="lg" data-testid="add-step-ok">
               Hozzáadás
             </Button>

@@ -134,9 +134,6 @@ export function ConfirmDialog({
     <DialogFrame dialog={dialog} title={title} testId={testId} className="sm:w-[min(26rem,calc(100vw-1.5rem))]">
       <div className="p-4 text-sm leading-relaxed">{children}</div>
       <div className="flex justify-end gap-2 border-t px-4 py-3">
-        <Button type="button" variant="ghost" onClick={() => dialog.close()}>
-          Mégse
-        </Button>
         <Button type="button" variant={destructive ? "destructive" : "default"} onClick={onConfirm} data-testid={testId ? `${testId}-ok` : undefined}>
           {confirmLabel}
         </Button>

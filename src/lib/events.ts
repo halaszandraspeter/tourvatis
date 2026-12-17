@@ -47,6 +47,8 @@ export type BoardBundle = {
   container?: boolean;
   /** containers: names of what's inside */
   contents?: string[];
+  /** containers: what's inside, with pictures (for the gear cards) */
+  contentItems?: { name: string; pictureId: string | null }[];
   /** items: names of the containers they are in */
   inside?: string[];
 };
@@ -210,6 +212,13 @@ export async function loadEvent(id: string) {
       pictureId: b?.pictureId ?? null,
       container: b?.kind === "container",
       contents: b?.kind === "container" ? names(contents.byContainer.get(bid)) : undefined,
+      contentItems:
+        b?.kind === "container"
+          ? (contents.byContainer.get(bid) ?? []).flatMap((i) => {
+              const it = bundleById.get(i);
+              return it ? [{ name: it.name, pictureId: it.pictureId ?? null }] : [];
+            })
+          : undefined,
       inside: b?.kind === "item" ? names(contents.byItem.get(bid)) : undefined,
     };
   };

@@ -1,7 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ActionForm, Field } from "@/components/form";
-import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/avatar";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { getMe } from "@/lib/session";
 import { addMe, pickMe } from "./actions";
@@ -26,15 +27,28 @@ export default async function WhoAmIPage() {
       </div>
 
       {members.length > 0 && (
-        <div className="grid grid-cols-2 gap-2">
-          {members.map((m) => (
-            <form key={m.id} action={pickMe}>
-              <input type="hidden" name="id" value={m.id} />
-              <Button type="submit" size="lg" variant={me?.id === m.id ? "default" : "outline"} className="h-14 w-full text-base">
-                {m.name}
-              </Button>
-            </form>
-          ))}
+        // Two per row: the picture (in their colour), the name under it.
+        <div className="grid grid-cols-2 gap-3">
+          {members.map((m) => {
+            const current = me?.id === m.id;
+            return (
+              <form key={m.id} action={pickMe}>
+                <input type="hidden" name="id" value={m.id} />
+                <button
+                  type="submit"
+                  aria-current={current || undefined}
+                  className={cn(
+                    "flex w-full flex-col items-center gap-2 rounded-2xl border bg-card px-2 py-4 shadow-sm transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    current && "border-primary bg-primary/10",
+                  )}
+                  data-person={m.name}
+                >
+                  <Avatar name={m.name} seed={m.id} pictureId={m.pictureId} color={m.color} size="xl" />
+                  <span className="w-full truncate text-center text-base font-medium">{m.name}</span>
+                </button>
+              </form>
+            );
+          })}
         </div>
       )}
 

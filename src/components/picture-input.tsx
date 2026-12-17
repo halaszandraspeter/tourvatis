@@ -291,9 +291,6 @@ export function PictureInput({
           </label>
         </div>
         <div className="flex justify-end gap-2 border-t px-4 py-3">
-          <Button type="button" variant="ghost" size="lg" onClick={() => closeCrop()}>
-            Mégse
-          </Button>
           <Button
             type="button"
             size="lg"

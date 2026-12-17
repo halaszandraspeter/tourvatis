@@ -120,9 +120,6 @@ export function TimePicker({ value, onChange, testId }: { value: string; onChang
           <TimeGrid hour={hour} minute={minute} onHour={setHour} onMinute={setMinute} />
         </div>
         <div className="flex justify-end gap-2 border-t px-4 py-3">
-          <Button type="button" variant="ghost" size="lg" onClick={() => close()}>
-            Mégse
-          </Button>
           <Button
             type="button"
             size="lg"

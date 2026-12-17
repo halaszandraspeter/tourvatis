@@ -188,10 +188,15 @@ export function useDialog() {
     [close],
   );
 
-  /** Callback ref for the <dialog>. */
-  const attach = useCallback((el: HTMLDialogElement | null) => {
-    ref.current = el;
-  }, []);
+  /** Callback ref for the <dialog> (also wires the pull-down-to-close on the sheet's content). */
+  const attach = useCallback(
+    (el: HTMLDialogElement | null) => {
+      ref.current = el;
+      if (!el) return;
+      return pullToClose(el, () => close());
+    },
+    [close],
+  );
   /** The <dialog> element (in effects and event handlers only). */
   const element = useCallback(() => ref.current, []);
 
@@ -204,3 +209,75 @@ export const DIALOG_CLASS =
 
 /** The draggable top bar of a sheet: grab handle (phones) + title. */
 export const SHEET_BAR = "touch-none select-none";
+
+/** The scrollable box a touch is in (inside the sheet), or the sheet itself. */
+function scrollerOf(target: EventTarget | null, sheet: HTMLElement): HTMLElement {
+  for (let n = target as HTMLElement | null; n && n !== sheet; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) return n;
+  }
+  return sheet;
+}
+
+/**
+ * Phones: pull the sheet down by its content too, as native sheets do. A drag that starts while
+ * the content is scrolled to the top (and goes down) moves the whole sheet; let go far or fast
+ * enough and it closes. Any other drag scrolls as usual. The title bar has its own handlers.
+ */
+function pullToClose(sheet: HTMLDialogElement, close: () => void) {
+  let y0 = 0;
+  let t0 = 0;
+  let box: HTMLElement | null = null;
+  let mode: "idle" | "undecided" | "drag" | "scroll" = "idle";
+  let dy = 0;
+  let raf = 0;
+  const phone = () => window.matchMedia("(max-width: 639px)").matches;
+  const onStart = (e: TouchEvent) => {
+    const t = e.target as HTMLElement;
+    // The bar (handled by the hook's own handlers), fields, sliders and drag handles stay as they are.
+    if (!phone() || e.touches.length !== 1 || t.closest(".touch-none, input, textarea, select, [data-no-sheet-drag]")) {
+      mode = "idle";
+      return;
+    }
+    y0 = e.touches[0].clientY;
+    t0 = e.timeStamp;
+    box = scrollerOf(t, sheet);
+    mode = "undecided";
+    dy = 0;
+  };
+  const onMove = (e: TouchEvent) => {
+    if (mode === "idle" || mode === "scroll") return;
+    dy = e.touches[0].clientY - y0;
+    if (mode === "undecided") {
+      if (Math.abs(dy) < 6) return;
+      mode = dy > 0 && (box?.scrollTop ?? 0) <= 0 ? "drag" : "scroll";
+      if (mode === "scroll") return;
+      sheet.style.transition = "none";
+    }
+    e.preventDefault(); // the content mustn't bounce while the sheet moves
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => (sheet.style.transform = dy > 0 ? `translateY(${dy}px)` : ""));
+  };
+  const onEnd = (e: TouchEvent) => {
+    if (mode !== "drag") {
+      mode = "idle";
+      return;
+    }
+    mode = "idle";
+    cancelAnimationFrame(raf);
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+    const fast = dy > 30 && dy / Math.max(1, e.timeStamp - t0) > 0.6; // a flick
+    if (e.type !== "touchcancel" && (dy > 90 || fast)) close();
+  };
+  sheet.addEventListener("touchstart", onStart, { passive: true });
+  sheet.addEventListener("touchmove", onMove, { passive: false });
+  sheet.addEventListener("touchend", onEnd);
+  sheet.addEventListener("touchcancel", onEnd);
+  return () => {
+    sheet.removeEventListener("touchstart", onStart);
+    sheet.removeEventListener("touchmove", onMove);
+    sheet.removeEventListener("touchend", onEnd);
+    sheet.removeEventListener("touchcancel", onEnd);
+  };
+}

@@ -47,15 +47,9 @@ const enterTo = (save: () => void) => (e: KeyboardEvent) => {
   }
 };
 
-function Footer({ children, onCancel }: { children: ReactNode; onCancel: () => void }) {
-  return (
-    <div className="flex justify-end gap-2 border-t px-4 py-3">
-      <Button type="button" variant="ghost" size="lg" onClick={onCancel}>
-        Mégse
-      </Button>
-      {children}
-    </div>
-  );
+/** A sheet's bottom row: just the action (closing is a swipe down, back, or the X). */
+function Footer({ children }: { children: ReactNode }) {
+  return <div className="flex justify-end gap-2 border-t px-4 py-3">{children}</div>;
 }
 
 function PlaceFields({ from, to, setFrom, setTo, idp }: { from: MovePlace; to: MovePlace; setFrom: (p: MovePlace) => void; setTo: (p: MovePlace) => void; idp: string }) {
@@ -157,7 +151,7 @@ function TitleButton({ row, shown, onChange }: { row: Row; shown: string; onChan
           {travel && <PlaceFields from={from} to={to} setFrom={setFrom} setTo={setTo} idp={`${uid}-place`} />}
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         </div>
-        <Footer onCancel={dialog.close}>
+        <Footer>
           <Button type="button" size="lg" onClick={save} data-testid="tpl-title-ok">
             Kész
           </Button>
@@ -196,7 +190,7 @@ function DurationButton({ row, onChange }: { row: Row; onChange: (p: Partial<Edi
         <div className={sheetBody}>
           <DurationChoice min={min} setMin={setMin} id={`${uid}-dur`} onEnter={save} />
         </div>
-        <Footer onCancel={dialog.close}>
+        <Footer>
           <Button type="button" size="lg" disabled={n == null} onClick={save} data-testid="tpl-duration-ok">
             Kész
           </Button>
@@ -332,7 +326,7 @@ function AddHere({ where, onAdd, first }: { where: string; onAdd: (s: EditorStep
           )}
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         </div>
-        <Footer onCancel={dialog.close}>
+        <Footer>
           <Button type="button" size="lg" onClick={save} data-testid="tpl-add-ok">
             Hozzáadás
           </Button>

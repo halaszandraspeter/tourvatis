@@ -4,7 +4,7 @@ import { HEAD_BUTTON, SECTION_HEAD, SectionTitle } from "@/components/section-ti
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, count, eq } from "drizzle-orm";
-import { AlertTriangle, Check, MapPin, Pencil, Plus, TimerReset } from "lucide-react";
+import { AlertTriangle, MapPin, Pencil, Plus, TimerReset } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ChoiceSheet } from "@/components/choice-sheet";
 import { db, schema } from "@/db";
@@ -15,6 +15,7 @@ import { WeatherSummary, WithWeather } from "@/components/weather";
 import { weatherPlaces } from "@/lib/weather";
 import type { TimelineWeather } from "@/lib/weather";
 import { VenueActions } from "@/components/venue-actions";
+import { EditModeProvider, EditOnly, EditToggle, StartEditing, ViewOnly } from "./edit-mode";
 import { ParkingInfo } from "@/components/parking";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -231,6 +232,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         </div>
       )}
 
+      <EditModeProvider initial={editing}>
       {/* Title left, actions right on one line; on phones the actions are icons only. */}
       <div className={cn(SECTION_HEAD, "mt-8")}>
         <SectionTitle icon={Clock} color="sky" size="lg">Menetrend</SectionTitle>
@@ -241,19 +243,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           </SubmitButton>
         </form>
         {/* Toggles the run sheet between reading and editing (same button to go back). */}
-        <Link
-          href={editing ? `/esemenyek/${event.id}` : `/esemenyek/${event.id}?szerkesztes=1`}
-          scroll={false}
-          replace
-          className={cn(buttonVariants({ variant: editing ? "default" : "outline", size: "lg" }), HEAD_BUTTON)}
-          aria-pressed={editing}
-          aria-label={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}
-          title={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}
-          data-testid="timeline-edit-toggle"
-        >
-          {editing ? <Check /> : <Pencil />}
-          <span className="max-sm:sr-only">{editing ? "Kész" : "Szerkesztés"}</span>
-        </Link>
+        <EditToggle className={HEAD_BUTTON} />
       </div>
       <p className="mb-2 text-xs text-muted-foreground">
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
@@ -278,12 +268,12 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
                 <span className="font-medium">Add meg az egyéb hely címét</span>{" "}
                 ({missing.map((s) => stepLabel(s)).join(", ")}). Amíg nincs meg, erre az útra nem számolunk menetidőt és útvonalat, csak becsült idővel tervezünk.
               </p>
-              {!editing && (
-                <Link href={`/esemenyek/${event.id}?szerkesztes=1`} scroll={false} replace className="w-fit font-medium underline underline-offset-2">
-                  Cím megadása a menetrendben
-                </Link>
-              )}
-              {editing && <p className="text-xs opacity-80">Koppints az utazás nevére, és válaszd ki a címet.</p>}
+              <ViewOnly>
+                <StartEditing className="w-fit text-left font-medium underline underline-offset-2">Cím megadása a menetrendben</StartEditing>
+              </ViewOnly>
+              <EditOnly>
+                <p className="text-xs opacity-80">Koppints az utazás nevére, és válaszd ki a címet.</p>
+              </EditOnly>
             </div>
           </div>
         );
@@ -295,7 +285,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           <span className="ml-2">Előpakolás a próbateremben</span>
         </div>
       )}
-      {editing ? (
+      <EditOnly>
         <TimelineEditor
           eventId={event.id}
           googleEnabled={hasGoogleKey()}
@@ -326,13 +316,15 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
             };
           })}
         />
-      ) : (
+      </EditOnly>
+      <ViewOnly>
         <Suspense fallback={runSheet(null)}>
           <WithWeather steps={timeline.steps} places={weatherPlaces(start, venue, settings)}>
             {runSheet}
           </WithWeather>
         </Suspense>
-      )}
+      </ViewOnly>
+      </EditModeProvider>
 
       <AttendeeList
         eventId={event.id}

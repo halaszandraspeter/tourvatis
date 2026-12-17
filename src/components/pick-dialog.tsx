@@ -7,10 +7,17 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { groupSame } from "@/lib/gear-tree";
+import { Avatar } from "@/components/avatar";
 import type { BundleSize } from "@/db/schema";
 
 /** Gear shown as a card, like on the gear template picker (picture with size, what's inside). */
-export type PickGear = { pictureId: string | null; container: boolean; size: BundleSize | null; contents?: string[] };
+export type PickGear = {
+  pictureId: string | null;
+  container: boolean;
+  size: BundleSize | null;
+  /** containers: what's inside (same names are shown once, with "2 db") */
+  contents?: { name: string; pictureId: string | null }[];
+};
 export type PickItem = { id: string; label: string; sub?: string | null; avatar?: ReactNode; gear?: PickGear };
 export type PickGroup = { title: string; items: PickItem[] };
 
@@ -130,9 +137,6 @@ export function PickDialog({
           ))}
         </div>
         <div className="flex justify-end gap-2 border-t px-4 py-3">
-          <Button type="button" variant="ghost" onClick={() => close()}>
-            Mégse
-          </Button>
           <Button
             type="button"
             disabled={picked.size === 0}
@@ -157,7 +161,7 @@ export function PickDialog({
  * and a tick; the rest a little muted (as on the gear template picker).
  */
 function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: PickGear; on: boolean; onToggle: () => void }) {
-  const inside = gear.container ? groupSame((gear.contents ?? []).map((name) => ({ name }))) : [];
+  const inside = gear.container ? groupSame(gear.contents ?? []) : [];
   return (
     <li>
       <button
@@ -194,9 +198,13 @@ function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: PickGear
         {inside.length > 0 && (
           <span className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2">
             {inside.map(({ item: it, count }) => (
-              <span key={it.name} className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs">
-                {it.name}
-                {count > 1 && <span className="font-semibold text-amber-700 tabular-nums dark:text-amber-300">{count} db</span>}
+              <span key={it.name} className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-sm">
+                <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="sm" className="rounded-full" /> {it.name}
+                {count > 1 && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${count} darab`}>
+                    {count} db
+                  </span>
+                )}
               </span>
             ))}
           </span>

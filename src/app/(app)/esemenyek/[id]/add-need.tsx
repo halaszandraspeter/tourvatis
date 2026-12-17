@@ -155,9 +155,6 @@ export function AddNeed({
               {!shown.length && <li className="px-3 py-6 text-center text-sm text-muted-foreground">Nincs ilyen cucc.</li>}
             </ul>
             <div className="flex justify-end gap-2 border-t px-4 py-3">
-              <Button type="button" variant="ghost" size="lg" onClick={() => dialog.close()}>
-                Mégse
-              </Button>
               <Button
                 type="button"
                 size="lg"
