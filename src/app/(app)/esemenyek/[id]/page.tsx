@@ -43,15 +43,11 @@ import { stepLabel } from "@/lib/timeline";
 function summaryOf(b: Board) {
   const parts: string[] = [];
   if (b.cars.length) parts.push(`${b.cars.length} autó`);
-  const pool = b.poolPeople.filter((p) => !p.direct);
-  const direct = b.poolPeople.length - pool.length;
-  if (b.moveType === "band") {
-    // A trip: who has no car yet, and who goes on their own (set by holding their card).
-    const unset = pool.filter((p) => !p.mode).length;
-    if (unset) parts.push(`${unset} nincs autóban`);
-    if (pool.length > unset) parts.push(`${pool.length - unset} saját úton`);
-  } else if (pool.length) parts.push(`${pool.length} saját úton`);
-  if (direct) parts.push(`${direct} egyenesen`);
+  // Who has no car yet, and who goes their own way here (set by holding their card).
+  const unset = b.poolPeople.filter((p) => !p.own).length;
+  const own = b.poolPeople.length - unset + b.cars.filter((c) => c.ownWay).length;
+  if (unset) parts.push(`${unset} nincs autóban`);
+  if (own) parts.push(`${own} saját úton`);
   if (b.gear && b.poolBundles.length) parts.push(`${b.poolBundles.length} cucc nincs bepakolva`);
   if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} figyelmeztetés`);
   return parts.join(" · ") || null;
@@ -111,7 +107,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   // Gyülekezés / Hazaindulás: people whose way there / home isn't set up yet.
   /** What stays behind on a trip, counted (people, containers, single items). */
   const leftBehind = (b: (typeof boards)[number]) => {
-    const unset = b.poolPeople.filter((p) => !p.mode && !p.direct).length;
+    const unset = b.poolPeople.filter((p) => !p.own).length;
     if (b.moveType !== "band") return { people: unset, containers: 0, items: 0 };
     const gear = b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles : [];
     return { people: unset, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };

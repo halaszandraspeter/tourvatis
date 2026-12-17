@@ -53,8 +53,17 @@ const Op = z.discriminatedUnion("op", [
   z.object({ op: z.literal("clearMove"), stepId: z.uuid() }),
   /** the move was opened: from now on it is edited on its own */
   z.object({ op: z.literal("own"), stepId: z.uuid() }),
-  /** Straight to the venue (on a move before the concert) / home from it (after it), or not. */
-  z.object({ op: z.literal("setDirect"), stepId: z.uuid(), personId: z.uuid(), on: z.enum(["1", "0"]) }),
+  /**
+   * Their own way on this move (before the concert: from home to its destination; after it: from
+   * its start home): on foot / by bike / by public transport, with their own car ("car:<id>"), or
+   * "" for none (with the team again).
+   */
+  z.object({
+    op: z.literal("setOwnWay"),
+    stepId: z.uuid(),
+    personId: z.uuid(),
+    how: z.string().regex(/^(|WALK|BICYCLE|TRANSIT|car:[0-9a-f-]{36})$/, "Válassz, hogyan megy"),
+  }),
   /**
    * Where someone starts from / goes home to on this event ("" = their home address again).
    * With a seat: they get in / out there too (Gyülekezés / Hazaindulás "Másik cím" / "Otthon").
@@ -68,8 +77,7 @@ const Op = z.discriminatedUnion("op", [
     lng: z.coerce.number().optional(),
     seatId: optId.optional(),
   }),
-  /** How someone travels on their own on this event (walk, bike, transit…). */
-  z.object({ op: z.literal("setMode"), stepId: z.uuid(), personId: z.uuid(), mode: z.preprocess((v) => (v === "" ? null : v), z.enum(travelModes).nullable()) }),
+
 ]);
 export type BoardOp = z.input<typeof Op>;
 
@@ -77,10 +85,39 @@ export type BoardOp = z.input<typeof Op>;
 const stepsOf = (eventId: string) =>
   db.select({ id: schema.eventStep.id, kind: schema.eventStep.kind }).from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
 
-/** Which moves a "direct" choice covers: every move on that side of the concert. */
-async function movesOnSide(eventId: string, side: "there" | "back") {
+/**
+ * The moves an own way on `stepId` takes someone out of (before the concert: this one and the
+ * ones before it; after it: this one and the ones after it), in run sheet order.
+ */
+async function ownWayCovers(eventId: string, stepId: string) {
   const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
-  return steps.filter((s) => s.kind === "move" && directSide({ id: s.id, moveType: moveType(s) }, steps) === side);
+  const at = (id: string) => steps.findIndex((s) => s.id === id);
+  const me = steps.find((s) => s.id === stepId)!;
+  const side = directSide({ id: me.id, moveType: moveType(me) }, steps);
+  const moves = steps.filter((s) => s.kind === "move" && directSide({ id: s.id, moveType: moveType(s) }, steps) === side);
+  return { side, at, moves: moves.filter((s) => (side === "there" ? at(s.id) <= at(stepId) : at(s.id) >= at(stepId))) };
+}
+
+/** Take back someone's own way on one side: the flag and the own car it brought. */
+async function clearOwnWay(eventId: string, personId: string, side: "there" | "back") {
+  const [ep] = await db
+    .select()
+    .from(schema.eventPerson)
+    .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, personId)));
+  const was = side === "there" ? ep?.thereStepId : ep?.backStepId;
+  if (!ep || !was) return;
+  await db.update(schema.eventPerson).set(side === "there" ? { thereStepId: null } : { backStepId: null }).where(eq(schema.eventPerson.id, ep.id));
+  await db.delete(schema.eventCar).where(and(eq(schema.eventCar.stepId, was), eq(schema.eventCar.driverId, personId), eq(schema.eventCar.ownWay, true)));
+}
+
+/** A change of one person's way (not of the card's cars): recompute and log, the card stays mirrored. */
+async function finishPersonOnly(eventId: string, summary: string) {
+  await recomputeEvent(eventId);
+  const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+  await logChange("event", eventId, `${ev?.title ?? ""} · ${summary}`);
+  revalidatePath(`/esemenyek/${eventId}`);
+  revalidatePath("/");
+  return {};
 }
 
 async function stepRow(stepId: string) {
@@ -149,26 +186,19 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
   const eventId = step.eventId;
   const where = step.label;
   const kind = moveType(step) ?? "band";
+  // Someone's own car before the concert carries only them and their own things.
+  const target = "eventCarId" in op && op.eventCarId && op.op !== "removeCar" ? op.eventCarId : null;
+  if (target) {
+    const [tc] = await db.select({ ownWay: schema.eventCar.ownWay, driverId: schema.eventCar.driverId }).from(schema.eventCar).where(eq(schema.eventCar.id, target));
+    if (tc?.ownWay && directSide({ id: stepId, moveType: kind }, await stepsOf(eventId)) === "there") {
+      return { error: "Ez az autó saját úton megy: más nem ül be, és cucc sem tehető bele." };
+    }
+  }
   let summary = "";
   /** Vehicle whose riders changed → pre-fill gear that is already in it / at a rider's home. */
   let touchedCar: string | null = null;
 
   switch (op.op) {
-    case "setMode": {
-      await db
-        .update(schema.eventPerson)
-        .set({ travelMode: op.mode })
-        .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
-      await recomputeEvent(eventId);
-      const [[ev], [p]] = await Promise.all([
-        db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId)),
-        db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, op.personId)),
-      ]);
-      await logChange("event", eventId, `${ev?.title ?? ""} · ${p?.name ?? "?"}: ${op.mode ? travelModeLabel[op.mode] : "még nincs eldöntve"}`);
-      revalidatePath(`/esemenyek/${eventId}`);
-      revalidatePath("/");
-      return {};
-    }
     case "setOrigin": {
       const address = op.address || null;
       const located = op.lat != null && op.lng != null && !Number.isNaN(op.lat) && !Number.isNaN(op.lng);
@@ -203,23 +233,46 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       revalidatePath("/");
       return {};
     }
-    case "setDirect": {
-      const side = directSide({ id: stepId, moveType: kind }, await stepsOf(eventId));
-      const on = op.on === "1";
+    case "setOwnWay": {
+      const { side, at, moves } = await ownWayCovers(eventId, stepId);
+      const name = await nameOf(op.personId);
+      if (!op.how) {
+        const [ep] = await db
+          .select()
+          .from(schema.eventPerson)
+          .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
+        if ((side === "there" ? ep?.thereStepId : ep?.backStepId) === stepId) await clearOwnWay(eventId, op.personId, side);
+        return finishPersonOnly(eventId, `${name}: még nincs eldöntve`);
+      }
+      // Off every car of the moves this covers (and any own way chosen elsewhere on this side).
+      await clearOwnWay(eventId, op.personId, side);
+      for (const m of moves) await removePersonFromMove(m.id, op.personId);
+      await fillEmptyDrivers(stepId);
+      const [what, carId] = op.how.split(":");
       await db
         .update(schema.eventPerson)
-        .set(side === "there" ? { goesDirect: on } : { homeDirect: on })
+        .set({
+          ...(side === "there" ? { thereStepId: stepId } : { backStepId: stepId }),
+          ...(what === "car" ? {} : { travelMode: what as (typeof travelModes)[number] }),
+        })
         .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
-      // Going straight there / home: off every car on that side of the concert.
-      if (on) for (const m of await movesOnSide(eventId, side)) await removePersonFromMove(m.id, op.personId);
-      await recomputeEvent(eventId);
-      const name = await nameOf(op.personId);
-      const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
-      const what = side === "there" ? (on ? "egyenesen a helyszínre megy" : "a többiekkel megy") : on ? "a helyszínről egyenesen haza megy" : "a többiekkel jön vissza";
-      await logChange("event", eventId, `${ev?.title ?? ""} · ${name}: ${what}`);
-      revalidatePath(`/esemenyek/${eventId}`);
-      revalidatePath("/");
-      return {};
+      if (what === "car") {
+        const [c] = await db.select().from(schema.car).where(eq(schema.car.id, carId));
+        if (!c) return { error: "Ismeretlen autó" };
+        // The car goes their own way with them: not with the team on this move.
+        await db.delete(schema.eventCar).where(and(eq(schema.eventCar.stepId, stepId), eq(schema.eventCar.carId, carId)));
+        const [{ n }] = await db.select({ n: count() }).from(schema.eventCar).where(eq(schema.eventCar.stepId, stepId));
+        const [created] = await db
+          .insert(schema.eventCar)
+          .values({ eventId, stepId, carId, driverId: op.personId, ownWay: true, sort: n })
+          .returning();
+        touchedCar = created.id;
+        summary = `${name}: saját úton, saját autóval (${c.plate})`;
+        void at;
+        break;
+      }
+      // Not a change of the card's cars (it stays mirrored): just how the person travels.
+      return finishPersonOnly(eventId, `${name}: saját úton, ${travelModeLabel[what as (typeof travelModes)[number]].toLowerCase()}`);
     }
     case "mirror": {
       if (op.on === "1") {
@@ -412,20 +465,26 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
 
   // The first person in a car drives: a car that lost its driver gets its first passenger.
   await fillEmptyDrivers(stepId);
-  // Someone put into a car here isn't going straight to / from the venue on this side any more.
-  {
-    const side = directSide({ id: stepId, moveType: kind }, await stepsOf(eventId));
+  // Someone put into a car here is with the team on this move: an own way that covered it is off.
+  if (op.op !== "setOwnWay") {
+    const steps = await stepsOf(eventId);
+    const at = (id: string | null) => (id ? steps.findIndex((s) => s.id === id) : -1);
+    const side = directSide({ id: stepId, moveType: kind }, steps);
     const inCars = await db
-      .select({ driverId: schema.eventCar.driverId, personId: schema.eventSeat.personId })
+      .select({ driverId: schema.eventCar.driverId, personId: schema.eventSeat.personId, ownWay: schema.eventCar.ownWay })
       .from(schema.eventCar)
       .leftJoin(schema.eventSeat, eq(schema.eventSeat.eventCarId, schema.eventCar.id))
       .where(eq(schema.eventCar.stepId, stepId));
-    const ids = [...new Set(inCars.flatMap((r) => [r.driverId, r.personId]).filter((x): x is string => Boolean(x)))];
+    const ids = [...new Set(inCars.flatMap((r) => (r.ownWay ? [r.personId] : [r.driverId, r.personId])).filter((x): x is string => Boolean(x)))];
     if (ids.length) {
-      await db
-        .update(schema.eventPerson)
-        .set(side === "there" ? { goesDirect: false } : { homeDirect: false })
+      const eps = await db
+        .select()
+        .from(schema.eventPerson)
         .where(and(eq(schema.eventPerson.eventId, eventId), inArray(schema.eventPerson.personId, ids)));
+      for (const ep of eps) {
+        const own = side === "there" ? ep.thereStepId : ep.backStepId;
+        if (own && (side === "there" ? at(stepId) <= at(own) : at(stepId) >= at(own))) await clearOwnWay(eventId, ep.personId, side);
+      }
     }
   }
   // Any change makes the move its own: it no longer follows the move it was copied from.

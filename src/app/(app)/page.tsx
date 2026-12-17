@@ -78,7 +78,7 @@ function beforeRows(board: Board | undefined, me: Attendee, bring: string[]): Pe
         key: "leave",
         at: me.leaveAt,
         kind: "leave",
-        label: me.ep.goesDirect ? "Indulás otthonról, egyenesen a helyszínre" : "Indulás otthonról",
+        label: me.ep.thereStepId && me.thereTo ? `Indulás otthonról, saját úton → ${me.thereTo}` : "Indulás otthonról",
         sub: me.gatherNote ?? (me.gather.travelMin != null ? `${me.gather.travelMin} perc saját úton` : null),
         remind,
       },

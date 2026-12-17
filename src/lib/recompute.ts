@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bandMoveMinutes, directOn, directSide, disperseStart, gatherDeadline, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, directSide, gatherDeadline, ownDeadline, statusFinder, type PlanVehicle } from "./moves";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
 import { activeSteps, computeTimeline, type ComputedStep, type MovePlace } from "./timeline";
@@ -57,6 +57,7 @@ export async function loadVehicles(eventId: string) {
     carId: c.carId,
     driverId: c.driverId,
     routeMin: c.routeMin,
+    ownWay: c.ownWay,
     seats: seats.filter((s) => s.eventCarId === c.id).map((s) => ({ personId: s.personId, stop: s.stop, offsetMin: s.offsetMin })),
   }));
   return { cars, seats, vehicles };
@@ -92,7 +93,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
     .where(eq(schema.event.id, eventId));
   if (!row) return;
   const { event, venue } = row;
-  const [steps, settings, attendees, { cars, seats }] = await Promise.all([
+  const [steps, settings, attendees, { cars, seats, vehicles }] = await Promise.all([
     db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
     getSettings(),
     db
@@ -115,14 +116,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
   };
   /** Where a rider gets in / out: their seat's own address, else their home. */
   const stopPos = (x: { personId: string; stopLat: number | null; stopLng: number | null }) => coords(x.stopLat, x.stopLng) ?? homeOf(x.personId);
-  /** straight to the venue / home from it, as it applies to move `s` */
-  const directFor = (s: Pick<ComputedStep, "id" | "moveType">) => {
-    const side = directSide(s, timeline);
-    return (personId: string | null) => {
-      const ep = personId ? byPerson.get(personId)?.ep : undefined;
-      return Boolean(ep && directOn(ep, side));
-    };
-  };
+
   const nameOf = (personId: string) => byPerson.get(personId)?.person.name ?? "?";
 
   const notes: string[] = [];
@@ -191,7 +185,8 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
         const plan: PlanVehicle[] = [];
         await Promise.all(
           cars
-            .filter((c) => c.stepId === s.id)
+            // Someone's own car on their own way is routed with them (2), not with the band.
+            .filter((c) => c.stepId === s.id && !c.ownWay)
             .map(async (c) => {
               const enroute = seats.filter((x) => x.eventCarId === c.id && x.stop === "enroute");
               const min = enroute.length
@@ -220,19 +215,27 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
   for (const s of steps) if (s.kind === "move") s.computedMin = computed.get(s.id) ?? null;
   timeline = computeTimeline(event, steps, settings).steps;
 
-  // 2) Getting there and going home.
+  // 2) Getting there and going home: the Gyülekezés / Hazaindulás cars, own cars on their own way
+  //    (any move), and everyone going their own way on a move.
+  const statusOf = statusFinder(
+    timeline,
+    coming.map((a) => ({ personId: a.person.id, thereStepId: a.ep.thereStepId, backStepId: a.ep.backStepId })),
+    vehicles,
+  );
   const personMoves: { stepId: string; personId: string; travelMin: number | null; travelNote: string | null }[] = [];
   await Promise.all(
     activeSteps(timeline)
-      .filter((s) => s.moveType === "gather" || s.moveType === "disperse")
+      .filter((s) => s.kind === "move" && s.moveType)
       .map(async (s) => {
-        const gather = s.moveType === "gather";
-        const isDirect = directFor(s);
-        const meetingPlace = placePos(s, gather ? s.moveTo : s.moveFrom, gather ? "to" : "from");
+        const there = directSide(s, timeline) === "there";
+        const homeMove = s.moveType === "gather" || s.moveType === "disperse";
+        // The other end of the trip: where they go to (there) / leave from (back).
+        const place = there ? placePos(s, s.moveTo, "to") : placePos(s, s.moveFrom, "from");
+        const deadline = s.moveType === "gather" ? gatherDeadline(s, settings.arrivalBufferMin) : ownDeadline(s, settings.arrivalBufferMin);
         const inCar = new Set<string>();
         await Promise.all(
           cars
-            .filter((c) => c.stepId === s.id)
+            .filter((c) => c.stepId === s.id && (homeMove || c.ownWay))
             .map(async (c) => {
               const riders = seats.filter((x) => x.eventCarId === c.id);
               riders.forEach((x) => inCar.add(x.personId));
@@ -242,54 +245,51 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
                 return;
               }
               inCar.add(c.driverId);
-              const direct = isDirect(c.driverId);
-              const place = direct ? venuePos : meetingPlace;
               const home = homeOf(c.driverId);
               if (!home && routingEnabled()) carNotes.set(c.id, "A sofőrnek nincs címe koordinátával.");
-              const stops = riders.filter((x) => x.stop === "home").map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) }));
+              // Gathering / going home: pick-ups at home; an own car on a trip: wherever they get out.
+              const stops = riders
+                .filter((x) => x.stop === "home" || (!homeMove && x.stop !== "none"))
+                .map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) }));
               let min: number | null;
-              if (gather) {
-                const deadline = gatherDeadline(s, timeline, direct, settings.arrivalBufferMin);
+              if (there) {
                 // Rounded, so the departure (and with it the cache slot) doesn't shift after every recompute.
                 const guess = Math.ceil((c.routeMin ?? 30) / 30) * 30;
                 min = await vehicleRoute(c.id, stops, home, place, deadline && new Date(deadline.getTime() - guess * 60_000));
               } else {
-                min = await vehicleRoute(c.id, stops, place, home, disperseStart(s, timeline, direct));
+                min = await vehicleRoute(c.id, stops, place, home, s.start);
               }
               routeMins.set(c.id, min);
             }),
         );
-        // Everyone else travels on their own.
+        // Their own way on this move, not in a car.
         await Promise.all(
           coming
-            .filter((a) => !inCar.has(a.person.id))
+            .filter((a) => !inCar.has(a.person.id) && statusOf(s, a.person.id) === "own")
             .map(async ({ ep, person }) => {
               const home = coords(ep.originLat, ep.originLng) ?? coords(person.lat, person.lng);
               const mode = ep.travelMode ?? person.travelMode;
-              const direct = isDirect(person.id);
-              const place = direct ? venuePos : meetingPlace;
               let travelMin: number | null = null;
               let travelNote: string | null = null;
               if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
               else if (!home) travelNote = ep.originAddress ? "Az indulási címnek nincs koordinátája." : "Nincs lakcím koordinátával.";
-              else if (!place) travelNote = direct ? "A helyszínnek nincs koordinátája." : "A gyülekezőhelynek nincs koordinátája.";
-              else if (gather) {
-                const by = gatherDeadline(s, timeline, direct, settings.arrivalBufferMin);
-                if (!by) travelNote = "Nincs időpont.";
+              else if (!place) travelNote = there ? "Az úti célnak nincs koordinátája." : "Az indulási helynek nincs koordinátája.";
+              else if (there) {
+                if (!deadline) travelNote = "Nincs időpont.";
                 else {
                   const r = await route({
                     origin: home,
                     destination: place,
                     mode,
-                    arriveBy: mode === "TRANSIT" ? by : null,
-                    departAt: mode === "TRANSIT" ? null : new Date(by.getTime() - 30 * 60_000),
+                    arriveBy: mode === "TRANSIT" ? deadline : null,
+                    departAt: mode === "TRANSIT" ? null : new Date(deadline.getTime() - 30 * 60_000),
                   });
                   travelMin = r.value?.minutes ?? null;
                   if (r.error) travelNote = `Útvonal hiba: ${r.error}`;
                   else if (!r.value) travelNote = "Nem található útvonal ezzel a közlekedési móddal.";
                 }
               } else {
-                const r = await route({ origin: place, destination: home, mode, departAt: disperseStart(s, timeline, direct) });
+                const r = await route({ origin: place, destination: home, mode, departAt: s.start });
                 travelMin = r.value?.minutes ?? null;
                 if (r.error) travelNote = `Útvonal hiba: ${r.error}`;
                 else if (!r.value)

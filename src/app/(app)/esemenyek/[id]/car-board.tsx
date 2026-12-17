@@ -19,7 +19,7 @@ import {
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CornerX } from "@/components/remove-corner";
-import { AlertTriangle, Car as CarIcon, CheckCircle2, ChevronDown, GripVertical, House, MapPin, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
+import { AlertTriangle, Car as CarIcon, CheckCircle2, ChevronDown, GripVertical, House, MapPin, Package, SteeringWheel, Trash2, X } from "lucide-react";
 import { AddressInput } from "@/components/address-input";
 import { LiveTime, useReportBusy } from "@/components/busy";
 import { GearPicture } from "@/components/gear-picture";
@@ -137,6 +137,8 @@ function applyMove(board: Board, m: Move): Board {
           })();
     if (!info) return board;
     const placeholder: BoardCar = {
+      ownWay: false,
+      locked: false,
       eventCarId: `tmp-${id}`,
       carId: what === "car" ? id : null,
       plate: what === "car" ? info.plate : null,
@@ -317,30 +319,41 @@ function MirrorSwitch({ board, own }: { board: Board; own: boolean }) {
   );
 }
 
-/** What "direct" is on a move before / after the concert. */
-const DIRECT_LABEL = { there: "Egyenesen a helyszínre", back: "A helyszínről egyenesen haza" } as const;
 
 /** Ways to get there on your own (no "car without a plate": that's a registered car or nothing). */
 const OWN_WAYS: TravelMode[] = ["WALK", "BICYCLE", "TRANSIT"];
 
 /**
- * A person not in a car yet (or going on their own): hold the card for a popup — into one of
- * this move's cars, with their own registered car (adds it with them driving), or on foot / bike /
- * public transport where that's set here (see Board.setsMode). Keyboard: Enter / Space.
+ * A person not in a car yet (or going their own way here): hold the card for a popup.
+ * Közös úton: into one of this move's cars, or with their own car (others can get in).
+ * Saját úton (before the concert: from home to this move's destination; after it: from here
+ * home): with their own car, on foot, by bike or by public transport. That takes them out of
+ * the moves it covers; if it undoes something there, the popup says what first.
+ * Keyboard: Enter / Space.
  */
 function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
   const run = useContext(RunContext);
   const dialog = useDialog();
   const { open, close } = dialog;
-  const hold = useLongPress(open);
+  const [confirm, setConfirm] = useState<{ how: string; label: string } | null>(null);
+  const hold = useLongPress(() => {
+    setConfirm(null);
+    open();
+  });
   const stepId = board.stepId;
-  const mode = board.setsMode ? (person.mode ?? null) : null;
-  const cars = board.cars.filter((c) => !c.eventCarId.startsWith("tmp-"));
-  const title = board.setsMode ? `${person.name}: hogyan jön?` : `${person.name}: melyik autóba?`;
+  const there = board.directSide === "there";
+  const mode = person.own ? (person.mode ?? null) : null;
+  const cars = board.cars.filter((c) => !c.eventCarId.startsWith("tmp-") && !c.locked);
+  const title = there ? `${person.name}: hogyan jön?` : `${person.name}: hogyan megy haza?`;
   const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
+  const head = "px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground uppercase";
   const pick = (fields: Record<string, string>) => {
     run?.(fields);
     close();
+  };
+  const ownWay = (how: string, label: string) => {
+    if (person.ownWayLoses?.length) return setConfirm({ how, label });
+    pick({ op: "setOwnWay", stepId, personId: person.personId, how });
   };
   return (
     <>
@@ -372,145 +385,112 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
         </span>
       </div>
       <DialogFrame dialog={dialog} title={title} testId="setup-sheet">
-        <ul className="p-2">
-          {cars.length > 0 && <li className="px-3 pt-1 pb-0.5 text-xs font-medium text-muted-foreground uppercase">Autóba</li>}
-          {cars.map((c) => {
-            const a = ACCENTS[c.color];
-            const n = c.passengers.length + (c.driver ? 1 : 0);
-            return (
-              <li key={c.eventCarId}>
-                <button
-                  type="button"
-                  data-choice={`into:${c.name}`}
-                  className={row}
-                  onClick={() => pick({ op: "placePerson", stepId, personId: person.personId, eventCarId: c.eventCarId, role: c.driver ? "passenger" : "driver" })}
-                >
-                  <Avatar kind="car" name={c.name} pictureId={c.pictureId} color={c.color} size="md" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className={cn("w-fit rounded px-1.5 font-semibold tracking-wide", c.plate && "font-mono", a.soft, a.text)}>{c.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {c.driver ? `${c.driver.name} vezet · ${n}/${c.seats} hely` : "nincs sofőr – ő vezetne"}
+        {confirm ? (
+          <div className="flex flex-col gap-3 p-4" data-testid="own-way-confirm">
+            <p className="text-sm">
+              {person.name} saját úton {there ? `megy: ${board.toLabel}` : "megy haza"} ({confirm.label.toLowerCase()}). Ezzel ez törlődik:
+            </p>
+            <ul className="list-disc pl-5 text-sm">
+              {person.ownWayLoses!.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="lg" onClick={() => setConfirm(null)}>
+                Vissza
+              </Button>
+              <Button type="button" size="lg" data-testid="own-way-ok" onClick={() => pick({ op: "setOwnWay", stepId, personId: person.personId, how: confirm.how })}>
+                Igen, saját úton
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <ul className="p-2">
+              <li className={head}>Közös úton</li>
+              {cars.map((c) => {
+                const a = ACCENTS[c.color];
+                const n = c.passengers.length + (c.driver ? 1 : 0);
+                return (
+                  <li key={c.eventCarId}>
+                    <button
+                      type="button"
+                      data-choice={`into:${c.name}`}
+                      className={row}
+                      onClick={() => pick({ op: "placePerson", stepId, personId: person.personId, eventCarId: c.eventCarId, role: c.driver ? "passenger" : "driver" })}
+                    >
+                      <Avatar kind="car" name={c.name} pictureId={c.pictureId} color={c.color} size="md" />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className={cn("w-fit rounded px-1.5 font-semibold tracking-wide", c.plate && "font-mono", a.soft, a.text)}>{c.name}</span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {c.driver ? `${c.driver.name} vezet · ${n}/${c.seats} hely` : "nincs sofőr – ő vezetne"}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {(person.ownCars ?? []).map((c) => (
+                <li key={c.carId}>
+                  <button type="button" data-choice={`car:${c.plate}`} className={row} onClick={() => pick({ op: "addCar", stepId, pick: `car:${c.carId}` })}>
+                    <CarIcon className="size-5 shrink-0" aria-hidden />
+                    <span className="flex flex-col">
+                      Saját autójával, másokat is visz
+                      <span className={cn("w-fit rounded px-1.5 font-mono text-xs", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {((person.ownCars ?? []).length > 0 || board.setsMode) && (
-            <li className="px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground uppercase">Saját úton</li>
-          )}
-          {(person.ownCars ?? []).map((c) => (
-            <li key={c.carId}>
-              <button type="button" data-choice={`car:${c.plate}`} className={row} onClick={() => pick({ op: "addCar", stepId, pick: `car:${c.carId}` })}>
-                <CarIcon className="size-5 shrink-0" aria-hidden />
-                <span className="flex flex-col">
-                  Saját autójával
-                  <span className={cn("w-fit rounded px-1.5 font-mono text-xs", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-          {board.setsMode &&
-            OWN_WAYS.map((m) => {
-              const Icon = modeIcon[m];
-              const on = m === mode;
-              return (
-                <li key={m}>
-                  <button
-                    type="button"
-                    data-choice={m}
-                    className={cn(row, on && "bg-primary/10 font-medium text-primary")}
-                    onClick={() => (on ? close() : pick({ op: "setMode", stepId, personId: person.personId, mode: m }))}
-                  >
-                    <Icon className="size-5 shrink-0" aria-hidden /> {travelModeLabel[m]}
                   </button>
                 </li>
-              );
-            })}
-          <li className="px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground uppercase">{board.directSide === "there" ? "Nem a gyülekezőre" : "Nem a többiekkel"}</li>
-          <li>
-            <button
-              type="button"
-              data-choice="direct"
-              aria-pressed={Boolean(person.direct)}
-              className={cn(row, person.direct && "bg-primary/10 font-medium text-primary")}
-              onClick={() => pick({ op: "setDirect", stepId, personId: person.personId, on: person.direct ? "0" : "1" })}
-            >
-              {board.directSide === "there" ? <MapPin className="size-5 shrink-0" aria-hidden /> : <House className="size-5 shrink-0" aria-hidden />}
-              <span className="flex flex-col">
-                {DIRECT_LABEL[board.directSide]}
-                {person.direct && <span className="text-xs font-normal text-muted-foreground">Koppints, ha mégis a többiekkel {board.directSide === "there" ? "megy" : "jön"}.</span>}
-              </span>
-            </button>
-          </li>
-          {mode && (
-            <li>
-              <button type="button" data-choice="none" className={cn(row, "text-muted-foreground")} onClick={() => pick({ op: "setMode", stepId, personId: person.personId, mode: "" })}>
-                <X className="size-5 shrink-0" aria-hidden /> Még nincs eldöntve
-              </button>
-            </li>
-          )}
-        </ul>
-        {/* Gyülekezés / Hazaindulás: where they start from / go home to, on this event. */}
-        {board.moveType !== "band" && (
-          <div className="border-t">
-            <p className="px-5 pt-3 text-xs font-medium text-muted-foreground uppercase">{board.moveType === "gather" ? "Honnan indul" : "Hova megy haza"}</p>
-            <OriginChoices stepId={stepId} person={person} onDone={close} />
-          </div>
+              ))}
+              {!cars.length && !(person.ownCars ?? []).length && <li className="px-3 py-2 text-sm text-muted-foreground">Ezen az úton még nincs autó.</li>}
+              <li className={head}>{there ? `Saját úton → ${board.toLabel}` : "Saját úton haza"}</li>
+              {(person.ownCars ?? []).map((c) => (
+                <li key={c.carId}>
+                  <button type="button" data-choice={`own:${c.plate}`} className={row} onClick={() => ownWay(`car:${c.carId}`, `saját autóval, ${c.plate}`)}>
+                    <CarIcon className="size-5 shrink-0" aria-hidden />
+                    <span className="flex flex-col">
+                      Saját autóval{there ? ", egyedül" : ""}
+                      <span className={cn("w-fit rounded px-1.5 font-mono text-xs", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {OWN_WAYS.map((m) => {
+                const Icon = modeIcon[m];
+                const on = m === mode;
+                return (
+                  <li key={m}>
+                    <button
+                      type="button"
+                      data-choice={m}
+                      className={cn(row, on && "bg-primary/10 font-medium text-primary")}
+                      onClick={() => (on ? close() : ownWay(m, travelModeLabel[m]))}
+                    >
+                      <Icon className="size-5 shrink-0" aria-hidden /> {travelModeLabel[m]}
+                    </button>
+                  </li>
+                );
+              })}
+              {person.own && (
+                <li>
+                  <button type="button" data-choice="none" className={cn(row, "text-muted-foreground")} onClick={() => pick({ op: "setOwnWay", stepId, personId: person.personId, how: "" })}>
+                    <X className="size-5 shrink-0" aria-hidden /> Még nincs eldöntve
+                  </button>
+                </li>
+              )}
+            </ul>
+            {/* Gyülekezés / Hazaindulás: where they start from / go home to, on this event. */}
+            {board.moveType !== "band" && (
+              <div className="border-t">
+                <p className="px-5 pt-3 text-xs font-medium text-muted-foreground uppercase">{board.moveType === "gather" ? "Honnan indul" : "Hova megy haza"}</p>
+                <OriginChoices stepId={stepId} person={person} onDone={close} />
+              </div>
+            )}
+          </>
         )}
       </DialogFrame>
     </>
   );
 }
-
-/** "+ autó hozzáadása": the cars not used in this move, in a popup; tapping one adds it. */
-function AddCar({ board, showButton = true }: { board: Board; showButton?: boolean }) {
-  const run = useContext(RunContext);
-  const dialog = useDialog();
-  const { open, close } = dialog;
-  return (
-    // A real form (op=addCar + the move's step) under the popup, like the other board actions.
-    <OpForm fields={{ op: "addCar", stepId: board.stepId, pick: "" }} className="contents">
-      {showButton && board.availableCars.length > 0 && (
-      <button
-        type="button"
-        onClick={open}
-        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed p-3 text-sm font-medium text-muted-foreground hover:bg-muted/40"
-        data-testid="add-car"
-      >
-        <Plus className="size-4" aria-hidden /> autó hozzáadása
-      </button>
-      )}
-      <DialogFrame dialog={dialog} title="Melyik autó?" testId="add-car-sheet">
-        <ul data-scroll className="max-h-[60vh] overflow-y-auto overscroll-contain p-2 max-sm:max-h-[55dvh]">
-          {board.availableCars.map((c) => (
-            <li key={c.carId}>
-              <button
-                type="button"
-                data-choice={c.plate}
-                data-car={c.carId}
-                onClick={() => {
-                  run?.({ op: "addCar", stepId: board.stepId, pick: `car:${c.carId}` });
-                  close();
-                }}
-                className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted"
-              >
-                <span className={cn("flex size-9 items-center justify-center rounded-md border", ACCENTS[c.color].soft, ACCENTS[c.color].text, ACCENTS[c.color].border)}>
-                  <CarIcon className="size-5" aria-hidden />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className={cn("w-fit rounded px-1.5 font-mono text-base tracking-wide", ACCENTS[c.color].soft, ACCENTS[c.color].text)}>{c.plate}</span>
-                  <span className="pl-1.5 text-xs text-muted-foreground">{c.ownerName}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </DialogFrame>
-    </OpForm>
-  );
-}
-
 
 /** What is being dragged, and where it is for now (shown while dragging; nothing is saved yet). */
 type DragView = {
@@ -889,15 +869,29 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
   const keeping = board.moveType === "disperse";
   const gear = (board.gear || keeping) && car.carId != null;
   return (
-    <Drop id={`car:${car.eventCarId}`} className={cn("flex flex-col gap-2 rounded-xl border border-t-4 bg-card p-3", a.border)}>
-      <div className="flex items-start gap-2">
+    <Drop
+      id={`car:${car.eventCarId}`}
+      className={cn("flex flex-col gap-2 rounded-xl border border-t-4 bg-card p-3", a.border, car.locked && "bg-muted/40 opacity-70 grayscale")}
+    >
+      <div className="flex items-start gap-2" data-own-way={car.ownWay ? (car.locked ? "locked" : "open") : undefined}>
         <Avatar kind="car" name={car.name} pictureId={car.pictureId} color={car.color} size="md" />
         <div className="min-w-0 flex-1">
           <div className={cn("inline-block rounded px-1.5 font-semibold tracking-wide", car.plate && "font-mono", a.soft, a.text)}>{car.name}</div>
-          <div className="truncate text-xs text-muted-foreground">{car.model ?? (car.carId ? "" : "rendszám nélkül")}</div>
+          <div className="truncate text-xs text-muted-foreground">
+            {car.ownWay
+              ? `${car.driver?.name ?? "?"} saját úton${board.directSide === "there" ? ` → ${board.toLabel}` : " haza"}`
+              : (car.model ?? (car.carId ? "" : "rendszám nélkül"))}
+          </div>
         </div>
-        <OpForm fields={{ op: "removeCar", eventCarId: car.eventCarId }}>
-          <Button type="submit" variant="ghost" size="icon-sm" aria-label="Autó levétele">
+        {/* An own car goes with its driver's own way: taking it off takes that back. */}
+        <OpForm
+          fields={
+            car.ownWay && car.driver
+              ? { op: "setOwnWay", stepId, personId: car.driver.personId, how: "" }
+              : { op: "removeCar", eventCarId: car.eventCarId }
+          }
+        >
+          <Button type="submit" variant="ghost" size="icon-sm" aria-label={car.ownWay ? "Saját út visszavonása" : "Autó levétele"}>
             <Trash2 />
           </Button>
         </OpForm>
@@ -934,7 +928,8 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
             {ids.map((pid, i) => {
               const person = personOn(board, pid) ?? candidates.find((c) => c.personId === pid);
               if (!person) return null;
-              const remove = (
+              // Own car before the concert: its driver comes off with the car (the bin above).
+              const remove = car.locked ? null : (
                 <OpForm fields={{ op: "placePerson", stepId, personId: pid, eventCarId: "" }} className="contents">
                   <CornerX type="submit" label={`${person.name} kivétele`} />
                 </OpForm>
@@ -997,6 +992,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
             })}
           </div>
         </SortableContext>
+        {!car.locked && (
         <PickDialog
           label="utas"
           title={`Utasok: ${car.name}`}
@@ -1022,6 +1018,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
           ]}
           onConfirm={(personIds) => run?.({ op: "placePeople", stepId, eventCarId: car.eventCarId, personIds: personIds.join(",") })}
         />
+        )}
       </div>
 
       {car.carry.length > 0 && (
@@ -1051,11 +1048,14 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
         {car.bundles.map((b) => (
           <Chip key={b.bundleId} id={`bundle:${b.bundleId}`} className={cn(GEAR_CARD, "overflow-hidden pr-12")}>
             <GearHold b={b} from={car.eventCarId} sub={b.hint} warn={b.warn} />
-            <OpForm fields={{ op: "placeBundle", stepId, bundleId: b.bundleId, eventCarId: "" }} className="contents">
-              <CornerX type="submit" label={`${b.name} kivétele`} />
-            </OpForm>
+            {!car.locked && (
+              <OpForm fields={{ op: "placeBundle", stepId, bundleId: b.bundleId, eventCarId: "" }} className="contents">
+                <CornerX type="submit" label={`${b.name} kivétele`} />
+              </OpForm>
+            )}
           </Chip>
         ))}
+        {!car.locked && (
         <CarGearPicker
           title={keeping ? `Bent marad: ${car.name}` : `Cucc: ${car.name}`}
           testId="add-gear"
@@ -1073,6 +1073,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
           all={board.hereBundles.filter((b) => !car.bundles.some((x) => x.bundleId === b.bundleId)).map((b) => gearItem(b, b.where ? `${b.where} autóban` : null))}
           onConfirm={(bundleIds) => run?.({ op: "placeBundles", stepId, eventCarId: car.eventCarId, bundleIds: bundleIds.join(",") })}
         />
+        )}
         {cargo.unknown > 0 && (
           <p className="text-xs text-muted-foreground">{cargo.unknown} cucc méretét nem adtátok meg, azt nem számoltuk a helynél.</p>
         )}
@@ -1085,7 +1086,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
 
 /** The cars a piece of gear can go in (the one it's in now marked), or back out of the cars. */
 function GearCarChoice({ board, from, onPick }: { board: Board; from: string | null; onPick: (to: string | null) => void }) {
-  const cars = board.cars.filter((c) => !c.eventCarId.startsWith("tmp-") && c.carId != null);
+  const cars = board.cars.filter((c) => !c.eventCarId.startsWith("tmp-") && c.carId != null && !c.locked);
   const row = "flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
   return (
     <ul className="p-2">
@@ -1194,6 +1195,9 @@ export function MoveBoard({
     return best ? [{ id: best.id }] : [car];
   };
 
+  /** Own cars before the concert: nothing goes in or out by dragging. */
+  const locked = new Set(board.cars.filter((c) => c.locked).map((c) => c.eventCarId));
+
   function onDragStart(e: DragStartEvent) {
     const id = String(e.active.id);
     const start = id.startsWith("person:") ? Object.fromEntries(board.cars.map((c) => [c.eventCarId, peopleOf(c)])) : null;
@@ -1213,7 +1217,7 @@ export function MoveBoard({
     if (!e.over || !lists.current) return setLists(snapshot.current, true);
     const [overKind, overId] = String(e.over.id).split(":");
     const to = overKind === "car" ? overId : carOf(overId);
-    if (!to) return setLists(snapshot.current, true);
+    if (!to || locked.has(to)) return setLists(snapshot.current, true);
     const from = carOf(id);
     if (from === to) return setDrag((d) => d && { ...d, illegal: false });
     // Into another car's list, before or after the card it is over.
@@ -1239,7 +1243,7 @@ export function MoveBoard({
     if (kind === "person") {
       if (!current) return;
       const to = dropKind === "car" ? dropId : Object.keys(current).find((k) => current[k].includes(dropId));
-      if (!to) return;
+      if (!to || locked.has(to)) return;
       let order = current[to];
       // Within one list the sortable shows the new place; make it so.
       if (dropKind === "person" && order.includes(id)) order = arrayMove(order, order.indexOf(id), order.indexOf(dropId));
@@ -1249,6 +1253,7 @@ export function MoveBoard({
       return;
     }
     const to = dropKind === "pool" ? null : dropId;
+    if (to && locked.has(to)) return;
     const move: Move = { kind: "bundle", bundleId: id, to };
     run({ op: "placeBundle", stepId: board.stepId, bundleId: id, eventCarId: to ?? "" }, move);
   }
@@ -1316,12 +1321,10 @@ export function MoveBoard({
 
   // People being dragged into a car for now are shown there, not here.
   const dragged = new Set(Object.values(drag?.lists ?? {}).flat());
-  const inPool = board.poolPeople.filter((p) => !dragged.has(p.personId));
-  // Straight to the venue / home from it: their own box, not "not set up".
-  const direct = inPool.filter((p) => p.direct);
-  const pool = inPool.filter((p) => !p.direct);
-  const unset = pool.filter((p) => !p.mode);
-  const done = !board.poolPeople.filter((p) => !p.mode && !p.direct).length && !board.poolBundles.length;
+  // Going their own way here: a box per way next to the cars; the rest isn't set up yet.
+  const pool = board.poolPeople.filter((p) => !dragged.has(p.personId));
+  const unset = pool.filter((p) => !p.own);
+  const done = !board.poolPeople.filter((p) => !p.own).length && !board.poolBundles.length;
   return (
     <CandidatesContext.Provider value={candidates}>
     <GearMenuContext.Provider value={openGearMenu}>
@@ -1359,11 +1362,9 @@ export function MoveBoard({
         {board.cars.map((c) => (
           <CarCard key={c.eventCarId} car={c} board={board} />
         ))}
-        {/* Gyülekezés / Hazaindulás: a car comes with its owner, chosen on the person. */}
-        <AddCar board={board} showButton={board.moveType === "band"} />
         {/* People getting there another way are set too: one box per way, next to the cars. */}
         {modes
-            .filter((m) => pool.some((p) => p.mode === m))
+            .filter((m) => pool.some((p) => p.own && p.mode === m))
             .map((m) => {
               const Icon = modeIcon[m];
               return (
@@ -1373,10 +1374,11 @@ export function MoveBoard({
                       <Icon className="size-5" aria-hidden />
                     </span>
                     {travelModeLabel[m]}
+                    <span className="text-xs font-normal text-muted-foreground">· saját úton{board.directSide === "there" ? ` → ${board.toLabel}` : " haza"}</span>
                   </div>
                   <div className="flex flex-col gap-1.5">
                     {pool
-                      .filter((p) => p.mode === m)
+                      .filter((p) => p.own && p.mode === m)
                       .map((p) => (
                         <Chip key={p.personId} id={`person:${p.personId}`}>
                           <PersonSetup board={board} person={p} />
@@ -1386,23 +1388,6 @@ export function MoveBoard({
                 </div>
               );
             })}
-        {direct.length > 0 && (
-          <div className="flex flex-col gap-2 rounded-xl border border-t-4 border-t-violet-500 bg-card p-3" data-testid="direct-box">
-            <div className="flex items-center gap-2 font-medium">
-              <span className="flex size-9 items-center justify-center rounded-md bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                {board.directSide === "there" ? <MapPin className="size-5" aria-hidden /> : <House className="size-5" aria-hidden />}
-              </span>
-              {DIRECT_LABEL[board.directSide]}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              {direct.map((p) => (
-                <Chip key={p.personId} id={`person:${p.personId}`}>
-                  <PersonSetup board={board} person={p} />
-                </Chip>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       <Drop id="pool:" className="rounded-xl border border-dashed p-3">

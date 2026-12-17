@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandMoveMinutes, homeTime, leaveTime, movePlans, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, homeTime, leaveTime, movePlans, moveStatus, type PlanVehicle } from "./moves";
 import { computeTimeline, type StepInput, type StepKind } from "./timeline";
 import { formatTime, parseLocalDateTime } from "./time";
 
@@ -20,12 +20,15 @@ const steps = computeTimeline({ showStart: at("2026-12-20T20:00"), endMode: "ret
 const s = (id: string) => steps.find((x) => x.id === id)!;
 const t = (d: Date | null) => (d ? formatTime(d) : "-");
 
-const people = [
-  { personId: "drew", goesDirect: false, travelMin: null },
-  { personId: "kata", goesDirect: false, travelMin: null },
-  { personId: "bence", goesDirect: false, travelMin: 25 },
-  { personId: "zoli", goesDirect: true, travelMin: 70 },
-];
+// Zoli goes his own way to the venue on "out" and home from the venue on "back"; Bence walks to
+// the gathering and home from the practice room.
+const own = { drew: [null, null], kata: [null, null], bence: ["gather", "home"], zoli: ["out", "back"] } as const;
+const people = (id: string) =>
+  Object.entries(own).map(([personId, [thereStepId, backStepId]]) => ({
+    personId,
+    status: moveStatus(s(id), steps, { thereStepId, backStepId }),
+    travelMin: personId === "bence" ? 25 : personId === "zoli" ? 70 : null,
+  }));
 const vehicles: PlanVehicle[] = [
   { id: "g1", stepId: "gather", carId: "car1", driverId: "drew", routeMin: 30, seats: [{ personId: "kata", stop: "home", offsetMin: 12 }] },
   { id: "h1", stepId: "home", carId: "car1", driverId: "drew", routeMin: 35, seats: [{ personId: "kata", stop: "home", offsetMin: 20 }] },
@@ -34,24 +37,35 @@ const vehicles: PlanVehicle[] = [
 
 describe("movePlans", () => {
   it("getting there: drivers and self-travellers arrive by the gathering minus the buffer, pickups on the way", () => {
-    const p = movePlans(s("gather"), steps, vehicles, people, 10);
+    const p = movePlans(s("gather"), steps, vehicles, people("gather"), 10);
     expect(t(leaveTime(p.get("drew")))).toBe("16:05"); // 16:45 − 10 − 30
     expect(t(leaveTime(p.get("kata")))).toBe("16:17"); // picked up 12 min after Drew leaves
     expect(t(leaveTime(p.get("bence")))).toBe("16:10"); // 25 min on their own
-    expect(t(leaveTime(p.get("zoli")))).toBe("17:10"); // straight to the venue for soundcheck 18:30 − 10 − 70
+    expect(p.get("zoli")?.kind).toBe("away"); // not counted on before his own way
+  });
+
+  it("own way to the venue: arrive by the end of that move", () => {
+    const p = movePlans(s("out"), steps, vehicles, people("out"), 10);
+    expect(t(leaveTime(p.get("zoli")))).toBe("17:10"); // soundcheck 18:30 − 10 − 70
   });
 
   it("going home: everyone leaves at the move's start, drop-offs on the way, direct people from the venue", () => {
-    const p = movePlans(s("home"), steps, vehicles, people, 10);
+    const p = movePlans(s("home"), steps, vehicles, people("home"), 10);
     expect(t(homeTime(p.get("kata")))).toBe("22:20");
     expect(t(homeTime(p.get("drew")))).toBe("22:35");
     expect(t(homeTime(p.get("bence")))).toBe("22:25");
-    expect(t(homeTime(p.get("zoli")))).toBe("22:10"); // leaves the venue with the band at 21:00, 70 min
+    expect(p.get("zoli")?.kind).toBe("away"); // went home from the venue
   });
 
-  it("band moves: direct people are away, nobody else is left without a car silently", () => {
-    const p = movePlans(s("out"), steps, vehicles, people, 10);
-    expect(p.get("zoli")?.kind).toBe("away");
+  it("own way home from the venue: leaves when the band leaves", () => {
+    const p = movePlans(s("back"), steps, vehicles, people("back"), 10);
+    expect(t(homeTime(p.get("zoli")))).toBe("22:10"); // 21:00 + 70
+    expect(p.get("bence")?.kind).toBe("self"); // still with the band, no car yet
+  });
+
+  it("band moves: riders ride, the rest is either on their own way or not placed yet", () => {
+    const p = movePlans(s("out"), steps, vehicles, people("out"), 10);
+    expect(p.get("zoli")).toMatchObject({ kind: "self", travelMin: 70 }); // his own way is this move
     expect(p.get("kata")).toMatchObject({ kind: "rider", stop: "none" });
     expect(p.get("bence")?.kind).toBe("self");
   });

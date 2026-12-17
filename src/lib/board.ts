@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { carriesGear, moveType } from "./timeline";
-import { directOn, directSide } from "./moves";
+import { directSide, moveStatus } from "./moves";
 
 type StepRow = typeof schema.eventStep.$inferSelect;
 
@@ -68,7 +68,7 @@ export async function copyMove(eventId: string, from: StepRow, to: StepRow) {
   ]);
   const created = await db
     .insert(schema.eventCar)
-    .values(cars.map((c) => ({ eventId, stepId: to.id, carId: c.carId, driverId: c.driverId, sort: c.sort })))
+    .values(cars.map((c) => ({ eventId, stepId: to.id, carId: c.carId, driverId: c.driverId, ownWay: c.ownWay, sort: c.sort })))
     .returning();
   const map = new Map(cars.map((c, i) => [c.id, created[i].id]));
   const sameKind = (moveType(from) === "band") === (moveType(to) === "band");
@@ -107,22 +107,44 @@ export async function syncMirrors(eventId: string) {
     // clash must not fail the change that triggered it.
     try {
       await copyMove(eventId, src, s);
-      // Whoever goes straight to / home from the venue on this side isn't in the copy's cars.
-      const side = directSide({ id: s.id, moveType: moveType(s) }, steps);
-      const direct = people.filter((p) => directOn(p, side));
-      if (direct.length) {
-        // Their own car goes with them: it isn't in the copy either (its riders are left unplaced).
-        const ids = new Set(direct.map((p) => p.personId));
-        const theirs = await db
-          .select({ id: schema.eventCar.id, ownerId: schema.car.ownerId })
-          .from(schema.eventCar)
-          .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
-          .where(eq(schema.eventCar.stepId, s.id));
-        const gone = theirs.filter((c) => ids.has(c.ownerId)).map((c) => c.id);
-        if (gone.length) await db.delete(schema.eventCar).where(inArray(schema.eventCar.id, gone));
+      const here = { id: s.id, moveType: moveType(s) };
+      const there = (x: typeof s) => directSide({ id: x.id, moveType: moveType(x) }, steps) === "there";
+      // An own way on the move it copies is one here too, backwards (walked to the gathering →
+      // walks home from the practice room), unless they chose one home already.
+      if (there(src) && !there(s)) {
+        for (const p of people.filter((x) => x.thereStepId === src.id && !x.backStepId)) {
+          await db.update(schema.eventPerson).set({ backStepId: s.id }).where(eq(schema.eventPerson.id, p.id));
+          p.backStepId = s.id;
+        }
       }
-      for (const p of direct) await removePersonFromMove(s.id, p.personId);
-      if (direct.length) await fillEmptyDrivers(s.id);
+      // Whoever isn't with the team here is off its cars; an own car is only one on its driver's own way.
+      for (const p of people) {
+        const status = moveStatus(here, steps, p);
+        if (status === "away") {
+          // Their own car isn't here either (whoever drove it); its riders are left unplaced.
+          const theirs = await db
+            .select({ id: schema.eventCar.id })
+            .from(schema.eventCar)
+            .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
+            .where(and(eq(schema.eventCar.stepId, s.id), eq(schema.car.ownerId, p.personId)));
+          if (theirs.length) await db.delete(schema.eventCar).where(inArray(schema.eventCar.id, theirs.map((c) => c.id)));
+          await db.delete(schema.eventCar).where(and(eq(schema.eventCar.stepId, s.id), eq(schema.eventCar.driverId, p.personId), eq(schema.eventCar.ownWay, true)));
+          await removePersonFromMove(s.id, p.personId);
+        } else if (status === "own") {
+          // Their own way here, not in the team's cars (their own car is the one exception).
+          const [mine] = await db
+            .select({ id: schema.eventCar.id })
+            .from(schema.eventCar)
+            .where(and(eq(schema.eventCar.stepId, s.id), eq(schema.eventCar.driverId, p.personId), eq(schema.eventCar.ownWay, true)));
+          if (!mine) await removePersonFromMove(s.id, p.personId);
+        } else if (status === "team") {
+          await db
+            .update(schema.eventCar)
+            .set({ ownWay: false })
+            .where(and(eq(schema.eventCar.stepId, s.id), eq(schema.eventCar.driverId, p.personId), eq(schema.eventCar.ownWay, true)));
+        }
+      }
+      await fillEmptyDrivers(s.id);
     } catch (e) {
       console.warn(`syncMirrors: copy into ${s.id} failed, retried on the next change`, e);
     }
@@ -154,6 +176,8 @@ export async function copyBoardFromEvent(fromEventId: string, toEventId: string)
   const source = fromSteps.find((s) => moveType(s) === "band" && s.moveTo === "venue" && withCars.has(s.id));
   if (!source) return;
   await copyMove(toEventId, source, target);
+  // A new day: everyone starts with the team.
+  await db.update(schema.eventCar).set({ ownWay: false }).where(eq(schema.eventCar.stepId, target.id));
   // Everyone starts from the same place: plain "rides along"; people not coming are left out.
   const attending = new Set(prevPeople.filter((p) => p.attending).map((p) => p.personId));
   const cars = await db.select().from(schema.eventCar).where(eq(schema.eventCar.stepId, target.id));

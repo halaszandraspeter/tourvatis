@@ -141,6 +141,20 @@
       "when": 1797520267752,
       "tag": "0019_home_direct",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797522278478,
+      "tag": "0020_own_way",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797522293375,
+      "tag": "0021_drop_direct",
+      "breakpoints": true
     }
   ]
 }

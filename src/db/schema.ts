@@ -253,10 +253,13 @@ export const eventPerson = pgTable(
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
     attending: boolean().notNull().default(true),
-    /** goes straight to the venue (skips the trips before the concert) */
-    goesDirect: boolean("goes_direct").notNull().default(false),
-    /** goes home straight from the venue (skips the trips after the concert) */
-    homeDirect: boolean("home_direct").notNull().default(false),
+    /**
+     * Own way before the concert: the move on which they go alone from home to its destination
+     * (the moves before it don't count on them). Null: with the team all the way.
+     */
+    thereStepId: uuid("there_step_id").references((): AnyPgColumn => eventStep.id, { onDelete: "set null" }),
+    /** Own way after the concert: the move from whose start they go home alone (later moves don't count on them). */
+    backStepId: uuid("back_step_id").references((): AnyPgColumn => eventStep.id, { onDelete: "set null" }),
     /** Overrides for this event; null = use the person's defaults. */
     travelMode: travelMode("travel_mode"),
     originAddress: text("origin_address"),
@@ -325,6 +328,11 @@ export const eventCar = pgTable(
       .references(() => eventStep.id, { onDelete: "cascade" }),
     carId: uuid("car_id").references(() => car.id, { onDelete: "cascade" }),
     driverId: uuid("driver_id").references(() => person.id, { onDelete: "set null" }),
+    /**
+     * The driver's own car on their own way (see event_person.there_step_id / back_step_id):
+     * before the concert it carries only their own things; after it, whoever and whatever is put in.
+     */
+    ownWay: boolean("own_way").notNull().default(false),
     /** Computed minutes of this vehicle's route through its stops (start of the move → end). */
     routeMin: integer("route_min"),
     routeNote: text("route_note"),

@@ -40,7 +40,7 @@ export function AttendeeList({
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];
-          const there = a.ep.goesDirect ? "helyszín" : startLabel;
+          const there = a.thereTo ?? startLabel;
           return (
             <li key={a.ep.id} data-person={a.person.name}>
               <details className={cn("rounded-xl border open:bg-muted/30", a.person.id === meId && "border-primary")}>
