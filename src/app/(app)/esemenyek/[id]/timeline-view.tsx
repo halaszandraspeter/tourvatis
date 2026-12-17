@@ -3,6 +3,7 @@ import { AlertTriangle, Coffee, MapPin } from "lucide-react";
 import { stepStatus } from "@/lib/step-visual";
 import type { ComputedStep, TimelineWarning } from "@/lib/timeline";
 import type { WeatherSlot } from "@/lib/weather-core";
+import type { LeftBehind } from "./step-row";
 import { formatDayLong, formatDuration, formatTime, sameLocalDay } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { DriveConnector, NODE_COL, StepCard, TIME_COL } from "./step-row";
@@ -79,7 +80,7 @@ export function TimelineView({
   /** forecast per step id */
   weather?: Map<string, WeatherSlot> | null;
   /** move step id → its car board and a one-line summary */
-  moves?: Map<string, { board: ReactNode; summary: string | null; left?: string[]; leftLabel?: string }>;
+  moves?: Map<string, { board: ReactNode; summary: string | null; left?: LeftBehind; leftLabel?: string }>;
 }) {
   const after = new Map(warnings.flatMap((w) => (w.type === "no_show" ? [] : [[w.stepId, w] as const])));
   const timed = steps.filter((s) => s.start && s.skipReason === null);

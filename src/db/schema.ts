@@ -104,6 +104,8 @@ export const bundle = pgTable("bundle", {
   home: bundleHome().notNull().default("practice_room"),
   /** Set when home = person_home. */
   homePersonId: uuid("home_person_id").references(() => person.id, { onDelete: "set null" }),
+  /** Whose it is; null = közös (the band's). */
+  ownerId: uuid("owner_id").references(() => person.id, { onDelete: "set null" }),
   size: bundleSize(),
   pictureId: pictureId(),
   notes: text(),
@@ -340,6 +342,10 @@ export const eventSeat = pgTable(
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
     stop: seatStop().notNull().default("none"),
+    /** Picked up / dropped here instead of at home (an address chosen from Google's suggestions). */
+    stopAddress: text("stop_address"),
+    stopLat: doublePrecision("stop_lat"),
+    stopLng: doublePrecision("stop_lng"),
     sort: integer().notNull().default(0),
     /** Minutes from the start of its route segment to this stop (computed). */
     offsetMin: integer("offset_min"),

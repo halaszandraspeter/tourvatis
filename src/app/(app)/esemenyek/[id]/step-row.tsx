@@ -1,8 +1,11 @@
 import { createElement, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, Pin } from "lucide-react";
+import { AlertTriangle, Briefcase, ChevronDown, Package, Pin, User } from "lucide-react";
+import { LiveTime } from "@/components/busy";
 import { skipReasonLabel } from "@/lib/labels";
 import { stepAccent } from "@/lib/phase";
 import { iconOf, type StepStatus } from "@/lib/step-visual";
+
+export type LeftBehind = { people: number; containers: number; items: number };
 import { stepLabel, type ComputedStep } from "@/lib/timeline";
 import { formatDuration, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -29,7 +32,7 @@ function TimeUnder({ step, className }: { step: ComputedStep; className?: string
       )}
       data-testid="time-under"
     >
-      {formatTime(step.start)}
+      {step.kind === "show" ? formatTime(step.start) : <LiveTime>{formatTime(step.start)}</LiveTime>}
     </span>
   );
 }
@@ -68,7 +71,7 @@ export function StepCard({
     >
       <span className={cn(TIME_COL, "flex flex-col pt-3 leading-tight")}>
         <span className={cn("font-mono text-base font-semibold tabular-nums", skipped && "text-muted-foreground line-through", isShow && !skipped && a.text)}>
-          {step.start ? formatTime(step.start) : "–"}
+          {isShow ? (step.start ? formatTime(step.start) : "–") : <LiveTime>{step.start ? formatTime(step.start) : "–"}</LiveTime>}
         </span>
       </span>
       {/* Circle centred on the closed card (card min-height 4rem, row padding 0.25rem). */}
@@ -146,8 +149,8 @@ export function DriveConnector({
   to: string;
   status: StepStatus | null;
   board?: ReactNode;
-  /** people and needed gear not in any car of this trip (or not set up yet) */
-  left?: string[];
+  /** how many people / containers / items are not in any car of this trip (or not set up yet) */
+  left?: LeftBehind;
   leftLabel?: string;
 }) {
   const skipped = step.skipReason !== null;
@@ -165,7 +168,7 @@ export function DriveConnector({
           <span className="text-muted-foreground">–</span>
         ) : (
           <>
-            <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300">{step.start ? formatTime(step.start) : "?"}</span>
+            <span className="font-mono text-base font-semibold text-sky-800 tabular-nums dark:text-sky-300"><LiveTime>{step.start ? formatTime(step.start) : "?"}</LiveTime></span>
           </>
         )}
       </span>
@@ -206,12 +209,25 @@ export function DriveConnector({
                   <span className="font-medium">{step.label}</span>
                   {status === "now" && <span className="ml-1.5 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Úton</span>}
                 </span>
-                {left && left.length > 0 && (
-                  <span className="flex items-start gap-1 text-xs text-amber-800 dark:text-amber-400" data-testid="left-behind">
-                    <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
-                    <span>
-                      {leftLabel}: {left.join(", ")} ({left.length})
-                    </span>
+                {left && left.people + left.containers + left.items > 0 && (
+                  // Only how many: the details are on the board when the card is opened.
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-400" data-testid="left-behind">
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                    <span className="lowercase">{leftLabel}:</span>
+                    {(
+                      [
+                        [left.people, User, "ember"],
+                        [left.containers, Briefcase, "csomag"],
+                        [left.items, Package, "tárgy"],
+                      ] as const
+                    )
+                      .filter(([n]) => n > 0)
+                      .map(([n, Icon, what]) => (
+                        <span key={what} className="inline-flex items-center gap-0.5 tabular-nums" title={`${n} ${what}`} aria-label={`${n} ${what}`}>
+                          <Icon className="size-4" aria-hidden />
+                          {n}
+                        </span>
+                      ))}
                   </span>
                 )}
               </>

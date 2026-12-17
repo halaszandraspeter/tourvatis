@@ -10,6 +10,7 @@ import { stopLabel, travelModeLabel, travelModes } from "@/lib/labels";
 import { copyMove, fillEmptyDrivers, removePersonFromMove, sourceMove } from "@/lib/board";
 import { autoAssignForCar } from "@/lib/gear-server";
 import { moveType } from "@/lib/timeline";
+import { hasGoogleKey } from "@/lib/google";
 
 const optId = z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable());
 
@@ -33,7 +34,15 @@ const Op = z.discriminatedUnion("op", [
   }),
   /** A car's people in order (comma-separated ids): the first drives, the rest ride in this order. */
   z.object({ op: z.literal("arrangeCar"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
-  z.object({ op: z.literal("setStop"), seatId: z.uuid(), stop: z.enum(["none", "home", "enroute"]) }),
+  /** Where a rider gets in / out; an address (with coordinates) replaces their home for this ride. */
+  z.object({
+    op: z.literal("setStop"),
+    seatId: z.uuid(),
+    stop: z.enum(["none", "home", "enroute"]),
+    stopAddress: z.string().trim().optional().default(""),
+    stopLat: z.coerce.number().optional(),
+    stopLng: z.coerce.number().optional(),
+  }),
   z.object({ op: z.literal("placeBundle"), stepId: z.uuid(), bundleId: z.uuid(), eventCarId: optId }),
   /** several passengers / several pieces of gear into one car at once (comma-separated ids) */
   z.object({ op: z.literal("placePeople"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
@@ -270,9 +279,18 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
     case "setStop": {
       const [seat] = await db.select().from(schema.eventSeat).where(eq(schema.eventSeat.id, op.seatId));
       if (!seat) return {};
-      await db.update(schema.eventSeat).set({ stop: op.stop }).where(eq(schema.eventSeat.id, op.seatId));
+      const address = op.stop !== "none" && op.stopAddress ? op.stopAddress : null;
+      const located = op.stopLat != null && op.stopLng != null && !Number.isNaN(op.stopLat) && !Number.isNaN(op.stopLng);
+      // With Google on, only a suggested address (with coordinates) can be routed to.
+      if (address && !located && hasGoogleKey()) return { error: "Válaszd ki a címet a javaslatok közül." };
+      const same = seat.stop === op.stop && (seat.stopAddress ?? null) === address;
+      if (same) return {};
+      await db
+        .update(schema.eventSeat)
+        .set({ stop: op.stop, stopAddress: address, stopLat: address && located ? op.stopLat! : null, stopLng: address && located ? op.stopLng! : null })
+        .where(eq(schema.eventSeat.id, op.seatId));
       const labels = stopLabel[kind] as Record<string, string>;
-      summary = `${await nameOf(seat.personId)}: ${labels[op.stop] ?? op.stop}`;
+      summary = `${await nameOf(seat.personId)}: ${address ?? labels[op.stop] ?? op.stop}`;
       break;
     }
     case "placeBundle": {
@@ -312,7 +330,9 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
     if (added.length) summary += ` (+${added.length} cucc automatikusan)`;
   }
 
-  await recomputeEvent(eventId);
+  // Gear alone never changes a travel time: then no route is asked for.
+  const gearOnly = (op.op === "placeBundle" || op.op === "placeBundles") && !touchedCar;
+  await recomputeEvent(eventId, { routes: !gearOnly });
   const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
   await logChange("event", eventId, `${ev?.title ?? ""} · ${where}: ${summary}`);
   revalidatePath(`/esemenyek/${eventId}`);

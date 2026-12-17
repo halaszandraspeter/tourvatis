@@ -6,16 +6,25 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PictureInput } from "@/components/picture-input";
 import { bundleSizeLabel, bundleSizeSeats, bundleSizes } from "@/lib/labels";
-import { Briefcase, Package } from "lucide-react";
+import { Briefcase, Package, Users } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { ChoiceSheet } from "@/components/choice-sheet";
 import { deleteBundle, saveBundle } from "./actions";
 import { ConfirmOnSubmit, DeleteButton } from "@/components/confirm-actions";
 
 export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }: { bundle?: Bundle; kind?: GearKind; contentCount?: number }) {
-  const members = await db
-    .select({ id: schema.person.id, name: schema.person.name })
-    .from(schema.person)
-    .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
-    .orderBy(asc(schema.person.name));
+  const [members, people] = await Promise.all([
+    db
+      .select({ id: schema.person.id, name: schema.person.name })
+      .from(schema.person)
+      .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
+      .orderBy(asc(schema.person.name)),
+    db
+      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId })
+      .from(schema.person)
+      .where(eq(schema.person.active, true))
+      .orderBy(asc(schema.person.role), asc(schema.person.name)),
+  ]);
 
   const kind = bundle?.kind ?? initialKind ?? "item";
   const home = bundle?.home === "person_home" && bundle.homePersonId ? `person:${bundle.homePersonId}` : "practice_room";
@@ -73,6 +82,33 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
             <option key={s} value={s}>{bundleSizeLabel[s]} ({bundleSizeSeats[s]})</option>
           ))}
         </NativeSelect>
+      </Field>
+      <Field label="Kié?" htmlFor="ownerId" hint="Közös: a zenekaré, bárki viheti.">
+        <ChoiceSheet
+          name="ownerId"
+          id="ownerId"
+          title="Kié ez a cucc?"
+          testId="owner"
+          defaultValue={bundle?.ownerId ?? ""}
+          choices={[
+            {
+              value: "",
+              label: "Közös",
+              sub: "mindenkié",
+              icon: (
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                  <Users className="size-5" aria-hidden />
+                </span>
+              ),
+            },
+            ...people.map((p) => ({
+              value: p.id,
+              label: p.name,
+              sub: p.role === "crew" ? "stáb / vendég" : null,
+              icon: <Avatar name={p.name} seed={p.id} pictureId={p.pictureId} size="md" />,
+            })),
+          ]}
+        />
       </Field>
       <Field
         label="Hol lakik alapból?"

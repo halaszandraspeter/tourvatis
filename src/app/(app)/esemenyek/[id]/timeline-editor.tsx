@@ -6,6 +6,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowRight, GripVertical, Pin, Plus, Trash2 } from "lucide-react";
 import { AddressInput } from "@/components/address-input";
+import { LiveTime, useReportBusy } from "@/components/busy";
 import { TimeGrid } from "@/components/datetime24";
 import { Field, NativeSelect } from "@/components/form";
 import { ConfirmDialog, DialogFrame } from "@/components/modal";
@@ -568,7 +569,7 @@ function EditRow({ step, run, eventId, googleEnabled }: { step: EditStep; run: R
     >
       <span className={cn(TIME_COL, "font-mono text-base font-semibold tabular-nums", travel && "text-sky-800 dark:text-sky-300", step.skipped && "text-muted-foreground line-through")}>
         <TimeButton step={step} run={run} eventId={eventId}>
-          <span className={cn(!travel && !step.skipped && "underline decoration-dashed decoration-muted-foreground/50 underline-offset-4")}>{step.time || "–"}</span>
+          <span className={cn(!travel && !step.skipped && "underline decoration-dashed decoration-muted-foreground/50 underline-offset-4")}><LiveTime>{step.time || "–"}</LiveTime></span>
         </TimeButton>
       </span>
       <span className={NODE_COL}>
@@ -588,7 +589,7 @@ function EditRow({ step, run, eventId, googleEnabled }: { step: EditStep; run: R
           {/* Phones: the time under the circle, like the read-only view. */}
           {step.time && (
             <span className="absolute top-full left-1/2 mt-1 -translate-x-1/2 rounded bg-background px-0.5 font-mono text-[11px] leading-tight font-semibold whitespace-nowrap tabular-nums sm:hidden">
-              {step.time}
+              <LiveTime>{step.time}</LiveTime>
             </span>
           )}
         </span>
@@ -621,6 +622,7 @@ function EditRow({ step, run, eventId, googleEnabled }: { step: EditStep; run: R
 export function TimelineEditor({ eventId, steps, googleEnabled }: { eventId: string; steps: EditStep[]; googleEnabled: boolean }) {
   const [rows, reorder] = useOptimistic(steps, (cur, ids: string[]) => ids.map((id) => cur.find((s) => s.id === id)!).filter(Boolean));
   const [pending, startTransition] = useTransition();
+  useReportBusy(pending);
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),

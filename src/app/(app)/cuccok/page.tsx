@@ -20,12 +20,14 @@ const matches = (loc: Loc | undefined, hol: string | undefined) =>
 type Tipus = "container" | "item" | undefined;
 
 export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">) {
-  const { hol: rawHol, tipus: rawTipus, q: rawQ, rend } = await searchParams;
+  const { hol: rawHol, tipus: rawTipus, q: rawQ, rend, kie: rawKie } = await searchParams;
+  /** whose it is: "kozos" or a person's id */
+  const kie = typeof rawKie === "string" ? rawKie : "";
   const byName = rend === "nev";
   const q = typeof rawQ === "string" ? rawQ.trim().toLocaleLowerCase("hu") : "";
   const hol = typeof rawHol === "string" ? rawHol : undefined;
   const tipus: Tipus = rawTipus === "container" || rawTipus === "item" ? rawTipus : undefined;
-  const [rows, contents, current, nameLoc, members] = await Promise.all([
+  const [rows, contents, current, nameLoc, members, everyone] = await Promise.all([
     db
       .select({ bundle: schema.bundle, homePerson: schema.person.name })
       .from(schema.bundle)
@@ -39,7 +41,10 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
       .from(schema.person)
       .where(eq(schema.person.role, "member"))
       .orderBy(asc(schema.person.name)),
+    db.select({ id: schema.person.id, name: schema.person.name }).from(schema.person).orderBy(asc(schema.person.name)),
   ]);
+  const personName = new Map(everyone.map((p) => [p.id, p.name]));
+  const ownedBy = (b: { ownerId: string | null }, k: string) => !k || (k === "kozos" ? b.ownerId == null : b.ownerId === k);
   const byId = new Map(rows.map((r) => [r.bundle.id, r.bundle]));
   const containerNames = (id: string) => (contents.byItem.get(id) ?? []).flatMap((c) => byId.get(c)?.name ?? []);
   const isLoose = (id: string) => containerNames(id).length === 0;
@@ -49,7 +54,7 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
   const hit = (id: string) => !q || (byId.get(id)?.name.toLocaleLowerCase("hu").includes(q) ?? false);
   const found = (id: string) => hit(id) || (!tipus && (contents.byContainer.get(id) ?? []).some(hit));
   const ofType = rows.filter(
-    (r) => (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)) && found(r.bundle.id),
+    (r) => (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)) && found(r.bundle.id) && ownedBy(r.bundle, kie),
   );
   // Bigger things first (they matter most when packing), then by name — or simply by name.
   const order = (a: { name: string; size: (typeof rows)[number]["bundle"]["size"] }, b: typeof a) =>
@@ -57,7 +62,11 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
   const shown = ofType.filter((r) => matches(current.get(r.bundle.id), hol)).sort((a, b) => order(a.bundle, b.bundle));
   const nType = (t: Tipus) =>
     rows.filter(
-      (r) => (t ? r.bundle.kind === t : r.bundle.kind === "container" || isLoose(r.bundle.id)) && matches(current.get(r.bundle.id), hol) && hit(r.bundle.id),
+      (r) =>
+        (t ? r.bundle.kind === t : r.bundle.kind === "container" || isLoose(r.bundle.id)) &&
+        matches(current.get(r.bundle.id), hol) &&
+        hit(r.bundle.id) &&
+        ownedBy(r.bundle, kie),
     ).length;
   const nHol = (h: string | undefined) => ofType.filter((r) => matches(current.get(r.bundle.id), h)).length;
   const types = [
@@ -72,6 +81,21 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
     ...members.map((m) => ({ value: `person:${m.id}`, label: `${m.name} otthon`, n: nHol(`person:${m.id}`) })),
   ];
 
+  // Whose it is: everyone who owns something, counted within the other filters.
+  const typeAndPlace = rows.filter(
+    (r) =>
+      (tipus ? r.bundle.kind === tipus : r.bundle.kind === "container" || isLoose(r.bundle.id)) && found(r.bundle.id) && matches(current.get(r.bundle.id), hol),
+  );
+  const nKie = (k: string) => typeAndPlace.filter((r) => ownedBy(r.bundle, k)).length;
+  const ownerIds = [...new Set(rows.flatMap((r) => (r.bundle.ownerId ? [r.bundle.ownerId] : [])))].sort((x, y) =>
+    (personName.get(x) ?? "").localeCompare(personName.get(y) ?? "", "hu"),
+  );
+  const owners = [
+    { value: "", label: "Bárkié", n: nKie("") },
+    { value: "kozos", label: "Közös", n: nKie("kozos") },
+    ...ownerIds.map((id) => ({ value: id, label: personName.get(id) ?? "?", n: nKie(id) })),
+  ];
+
   return (
     <>
       <PageHeader title="Cuccok">
@@ -82,7 +106,7 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
           <Plus /> Csomag
         </Link>
       </PageHeader>
-      {rows.length > 0 && <FilterBar types={types} places={places} total={shown.length} sort={byName ? "nev" : ""} />}
+      {rows.length > 0 && <FilterBar types={types} places={places} owners={owners} total={shown.length} sort={byName ? "nev" : ""} />}
       {rows.length === 0 ? (
         <EmptyState>
           Még nincs cucc. Vegyél fel tárgyakat (gitár, lábgép), és csomagokat (tok, láda), amikbe a tárgyak kerülnek.
@@ -122,6 +146,9 @@ export default async function BundlesPage({ searchParams }: PageProps<"/cuccok">
                     </div>
                     <span className="truncate text-sm text-muted-foreground">
                       most: <span className="text-foreground/90">{nameLoc(current.get(bundle.id) ?? null)}</span>
+                    </span>
+                    <span className="truncate text-sm text-muted-foreground" data-testid="owner">
+                      kié: <span className="text-foreground/90">{bundle.ownerId ? (personName.get(bundle.ownerId) ?? "?") : "közös"}</span>
                     </span>
                     <span className="truncate text-sm text-muted-foreground">
                       helye:{" "}

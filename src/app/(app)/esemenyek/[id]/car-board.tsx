@@ -19,14 +19,15 @@ import {
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CornerX } from "@/components/remove-corner";
-import { AlertTriangle, Car as CarIcon, CheckCircle2, GripVertical, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
+import { AlertTriangle, Car as CarIcon, CheckCircle2, ChevronDown, GripVertical, House, MapPin, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
+import { AddressInput } from "@/components/address-input";
+import { LiveTime, useReportBusy } from "@/components/busy";
+import { GearPicture } from "@/components/gear-picture";
 import { DialogFrame } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
-import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/avatar";
-import { SizeBadge } from "@/components/size-badge";
-import type { Board, BoardBundle, BoardCar, BoardPerson, PoolPerson } from "@/lib/events";
+import type { Board, BoardBundle, BoardCar, BoardPerson, BoardSeat, PoolPerson } from "@/lib/events";
 import { cargoInfo, type CargoInfo } from "@/lib/cargo";
 import { ACCENTS } from "@/lib/colors";
 import { stopLabel, travelModeLabel, type TravelMode } from "@/lib/labels";
@@ -47,7 +48,7 @@ type Move =
   | { kind: "clearDriver"; eventCarId: string }
   | { kind: "removeCar"; eventCarId: string }
   | { kind: "addCar"; pick: string }
-  | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute" }
+  | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute"; stopAddress?: string | null }
   /** a car's people in order: the first drives */
   | { kind: "arrange"; eventCarId: string; personIds: string[]; names?: Record<string, string> }
   | { kind: "many"; moves: Move[] };
@@ -89,7 +90,7 @@ function moveOf(f: Record<string, string>): Move | null {
     case "addCar":
       return f.pick ? { kind: "addCar", pick: f.pick } : null;
     case "setStop":
-      return { kind: "setStop", seatId: f.seatId, stop: f.stop as "none" | "home" | "enroute" };
+      return { kind: "setStop", seatId: f.seatId, stop: f.stop as "none" | "home" | "enroute", stopAddress: f.stopAddress || null };
     case "arrangeCar":
       return { kind: "arrange", eventCarId: f.eventCarId, personIds: f.personIds.split(",") };
     case "placePeople":
@@ -177,7 +178,7 @@ function applyMove(board: Board, m: Move): Board {
     return { ...board, cars, poolPeople };
   }
   if (m.kind === "setStop") {
-    for (const c of cars) c.passengers = c.passengers.map((p) => (p.seatId === m.seatId ? { ...p, stop: m.stop, at: null } : p));
+    for (const c of cars) c.passengers = c.passengers.map((p) => (p.seatId === m.seatId ? { ...p, stop: m.stop, stopAddress: m.stopAddress ?? null } : p));
     return { ...board, cars };
   }
   if (m.kind === "person") {
@@ -252,6 +253,7 @@ function enqueue(op: () => Promise<{ error?: string }>): Promise<{ error?: strin
 }
 
 /** Runs a board operation optimistically (provided by BoardView). */
+const GoogleContext = createContext(false);
 const RunContext = createContext<((fields: Record<string, string>) => void) | null>(null);
 
 /**
@@ -294,11 +296,23 @@ function PersonSetup({ stepId, person }: { stepId: string; person: PoolPerson })
   const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
   return (
     <>
-      <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
-        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="xs" />
-        <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
-        {mode && person.time && <span className="text-xs text-muted-foreground tabular-nums">· {formatTime(person.time)}</span>}
-        {mode && !person.time && person.note && <span className="text-xs text-amber-800 dark:text-amber-400">· {person.note}</span>}
+      <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
+        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="card" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
+            {mode && person.time && (
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                <LiveTime>{formatTime(person.time)}</LiveTime>
+              </span>
+            )}
+          </span>
+          <span className="inline-flex h-8 w-fit max-w-full items-center gap-1 rounded-md border bg-background/70 px-2 text-xs font-medium">
+            {mode ? travelModeLabel[mode] : "Hogyan jön?"}
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </span>
+          {mode && !person.time && person.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{person.note}</span>}
+        </span>
       </button>
       <DialogFrame dialog={dialog} title={`${person.name}: hogyan jön?`} testId="setup-sheet">
         <ul className="p-2">
@@ -409,9 +423,6 @@ function AddCar({ board, showButton = true }: { board: Board; showButton?: boole
   );
 }
 
-function AutoSelect(props: React.ComponentProps<"select">) {
-  return <NativeSelect {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
-}
 
 /** What is being dragged, and where it is for now (shown while dragging; nothing is saved yet). */
 type DragView = {
@@ -472,23 +483,111 @@ function Drop({ id, children, className }: { id: string; children: ReactNode; cl
 
 const t = (d: Date | null) => (d ? formatTime(d) : "?");
 
-const GEAR_CARD = "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30";
+const GEAR_CARD = "rounded-xl border bg-card shadow-sm";
 
-/** A piece of gear on the board: icon and name, then its size and where it is (or comes from). */
+/** A piece of gear on the board, like on the gear list: its picture (with size), the name, then where it is. */
 function GearLine({ b, sub, warn }: { b: BoardBundle; sub?: string | null; warn?: boolean }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex min-w-0 items-center gap-1.5">
-        <Avatar kind={b.container ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="xs" />
+    <>
+      <GearPicture pictureId={b.pictureId ?? null} name={b.name} kind={b.container ? "container" : "item"} size={b.size ?? null} className="size-12 rounded-md" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate font-medium">{b.name}</span>
+        {sub && <span className={cn("truncate text-xs", warn ? "text-amber-800 dark:text-amber-400" : "text-muted-foreground")}>{sub}</span>}
       </span>
-      {(b.size || sub) && (
-        <span className="flex min-w-0 items-center gap-1.5 text-xs">
-          <SizeBadge size={b.size} />
-          {sub && <span className={cn("truncate", warn ? "text-amber-800 dark:text-amber-400" : "text-muted-foreground")}>{sub}</span>}
-        </span>
-      )}
-    </span>
+    </>
+  );
+}
+
+/**
+ * Where a rider gets in (or out): at home, at the driver's, or at another address. A chip that
+ * opens a popup; "Másik cím" takes an address from Google's suggestions.
+ */
+function StopButton({ seat, moveType }: { seat: BoardSeat; moveType: Board["moveType"] }) {
+  const run = useContext(RunContext);
+  const google = useContext(GoogleContext);
+  const dialog = useDialog();
+  const [custom, setCustom] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const stops = stopLabel[moveType] as Record<string, string>;
+  const ICONS: Record<string, typeof House> = { home: House, none: SteeringWheel, enroute: MapPin };
+  const Icon = seat.stopAddress ? MapPin : (ICONS[seat.stop] ?? MapPin);
+  const label = seat.stopAddress ?? stops[seat.stop] ?? seat.stop;
+  // Getting there: where they get in; going home: where they get out.
+  const question = moveType === "gather" ? "hol száll be?" : moveType === "disperse" ? "hol száll ki?" : "hol száll be / ki?";
+  const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
+  const set = (fields: Record<string, string>) => {
+    run?.({ op: "setStop", seatId: seat.seatId, ...fields });
+    dialog.close();
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setCustom(false);
+          setErr(null);
+          dialog.open();
+        }}
+        className="inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/70 px-2 text-xs font-medium hover:bg-muted"
+        aria-label={`${seat.name}: ${question} (${label})`}
+        data-testid="stop-button"
+      >
+        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{label}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+      <DialogFrame dialog={dialog} title={`${seat.name}: ${question}`} testId="stop-sheet">
+        {!custom ? (
+          <ul className="p-2">
+            {Object.entries(stops).map(([k, l]) => {
+              const KIcon = ICONS[k] ?? MapPin;
+              const on = seat.stop === k && !seat.stopAddress;
+              return (
+                <li key={k}>
+                  <button type="button" data-choice={k} className={cn(row, on && "bg-primary/10 font-medium text-primary")} onClick={() => (on ? dialog.close() : set({ stop: k }))}>
+                    <KIcon className="size-5 shrink-0" aria-hidden /> {l}
+                  </button>
+                </li>
+              );
+            })}
+            <li>
+              <button type="button" data-choice="custom" className={cn(row, seat.stopAddress && "bg-primary/10 font-medium text-primary")} onClick={() => setCustom(true)}>
+                <MapPin className="size-5 shrink-0" aria-hidden />
+                <span className="flex min-w-0 flex-col">
+                  Másik cím
+                  {seat.stopAddress && <span className="truncate text-xs font-normal text-muted-foreground">{seat.stopAddress}</span>}
+                </span>
+              </button>
+            </li>
+          </ul>
+        ) : (
+          <form
+            className="flex flex-col gap-3 p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const address = String(f.get("stopAddress") ?? "").trim();
+              const lat = String(f.get("stopLat") ?? "");
+              const lng = String(f.get("stopLng") ?? "");
+              if (!address) return setErr("Adj meg egy címet.");
+              if (google && (!lat || !lng)) return setErr("Válaszd ki a címet a javaslatok közül.");
+              set({ stop: moveType === "band" ? "enroute" : "home", stopAddress: address, stopLat: lat, stopLng: lng });
+            }}
+          >
+            <AddressInput id={`stop-${seat.seatId}`} prefix="stop" googleEnabled={google} defaultAddress={seat.stopAddress} placeholder="Cím" />
+            {err && <p className="text-sm text-destructive">{err}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="lg" onClick={() => setCustom(false)}>
+                Vissza
+              </Button>
+              <Button type="submit" size="lg" data-testid="stop-address-ok">
+                Mentés
+              </Button>
+            </div>
+          </form>
+        )}
+      </DialogFrame>
+    </>
   );
 }
 
@@ -614,22 +713,22 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                   <CornerX type="submit" label={`${person.name} kivétele`} />
                 </OpForm>
               );
+              // Picture over two lines; the name (and time) first, the role or where they get in second.
               if (i === 0)
                 return (
                   <PersonRow key={pid} personId={pid} className={cn(a.soft, a.border)}>
+                    <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="card" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1" data-testid="driver">
                       <div className="flex items-center gap-1.5">
-                        <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="xs" />
                         <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
                         {/* When the car leaves: on the right, where a passenger card shows their pick-up time. */}
                         <span className="font-mono text-xs text-muted-foreground tabular-nums" title={routeLine(board, car)} data-testid="car-route">
                           <span className="sr-only">{routeLine(board, car)}</span>
-                          <span aria-hidden>{t(car.schedule.start)}</span>
+                          <span aria-hidden><LiveTime>{t(car.schedule.start)}</LiveTime></span>
                         </span>
                       </div>
-                      {/* The role sits below the name, where a passenger has their pick-up choice. */}
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={cn("inline-flex h-7 items-center gap-1 rounded-md bg-background/70 px-2 text-xs font-medium", a.text)}>
+                        <span className={cn("inline-flex h-8 items-center gap-1 rounded-md bg-background/70 px-2 text-xs font-medium", a.text)}>
                           <SteeringWheel className="size-3.5" aria-hidden /> Sofőr
                         </span>
                         {board.moveType === "gather" && car.direct && <span className="text-xs text-muted-foreground">Egyenesen a helyszínre</span>}
@@ -641,31 +740,28 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
               const p = car.passengers.find((x) => x.personId === pid);
               return (
                 <PersonRow key={pid} personId={pid}>
+                  <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="card" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-center gap-1.5">
-                      <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="xs" />
                       <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
-                      {p && p.stop !== "none" && <span className="font-mono text-xs text-muted-foreground tabular-nums">{t(p.at)}</span>}
+                      {p && p.stop !== "none" && (
+                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                          <LiveTime>{t(p.at)}</LiveTime>
+                        </span>
+                      )}
                     </div>
-                    {p?.fromCar && (
-                      <span className="text-xs text-sky-300" data-testid="from-car">átszáll ide: {p.fromCar} autóból</span>
-                    )}
                     {p && !p.seatId.startsWith("tmp-") && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         {/* Already riding with the band: they only stay or change car. */}
                         {p.rodeBand ? (
-                          p.stop === "enroute" && <span className="text-xs text-muted-foreground">{stops.enroute}</span>
+                          <span className="text-xs text-muted-foreground">{p.stop === "enroute" ? stops.enroute : stops.none}</span>
                         ) : (
-                          <OpForm fields={{ op: "setStop", seatId: p.seatId }}>
-                            <AutoSelect name="stop" defaultValue={p.stop} key={p.stop} className="h-7 text-xs" aria-label={`${person.name}: hol száll be/ki`}>
-                              {Object.entries(stops).map(([k, label]) => (
-                                <option key={k} value={k}>{label}</option>
-                              ))}
-                              {!(p.stop in stops) && <option value={p.stop}>{p.stop}</option>}
-                            </AutoSelect>
-                          </OpForm>
+                          <StopButton seat={p} moveType={board.moveType} />
                         )}
                       </div>
+                    )}
+                    {p?.fromCar && (
+                      <span className="text-xs text-sky-700 dark:text-sky-300" data-testid="from-car">átszáll ide: {p.fromCar} autóból</span>
                     )}
                   </div>
                   {remove}
@@ -818,14 +914,19 @@ const POOL_TITLE = { gather: "Még nincs beosztva", band: "Nincs beosztva", disp
 export function MoveBoard({
   board: serverBoard,
   candidates = [],
+  googleEnabled = false,
 }: {
   board: Board;
+  /** addresses come from Google's suggestions (with coordinates) */
+  googleEnabled?: boolean;
   /** kept for callers; drivers are set by dragging now */
   attending?: Person[];
   candidates?: Candidate[];
 }) {
   const [board, addMove] = useOptimistic(serverBoard, applyMove);
   const [pending, startTransition] = useTransition();
+  // The board changes at once; times elsewhere on the page show a spinner until the answer.
+  useReportBusy(pending);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const own = serverBoard.own;
@@ -945,16 +1046,16 @@ export function MoveBoard({
       <div className="relative h-full cursor-grabbing" data-testid="drag-overlay">
         <div
           className={cn(
-            "flex h-full items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-sm shadow-lg transition-[opacity,filter]",
-            bundle && "border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950",
+            "flex h-full items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-sm shadow-lg transition-[opacity,filter]",
+            bundle && "rounded-xl bg-card",
             drag.illegal && "border-dashed border-destructive/60 opacity-50 grayscale",
           )}
         >
           <GripVertical className="size-4 text-muted-foreground" />
           {person ? (
-            <Avatar name={name} seed={id} pictureId={person.pictureId} size="xs" />
+            <Avatar name={name} seed={id} pictureId={person.pictureId} size="card" />
           ) : (
-            <Avatar kind={bundle?.container ? "container" : "bundle"} name={name} pictureId={bundle?.pictureId} size="xs" />
+            <GearPicture pictureId={bundle?.pictureId ?? null} name={name} kind={bundle?.container ? "container" : "item"} size={bundle?.size ?? null} className="size-12 rounded-md" />
           )}
           <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
         </div>
@@ -994,6 +1095,7 @@ export function MoveBoard({
   const done = !(board.moveType === "band" ? board.poolPeople : board.poolPeople.filter((p) => !p.mode)).length && !board.poolBundles.length;
   return (
     <CandidatesContext.Provider value={candidates}>
+    <GoogleContext.Provider value={googleEnabled}>
     <RunContext.Provider value={run}>
     <DragContext.Provider value={{ lists: drag?.lists ?? null, illegal: drag?.illegal ?? false }}>
     <DndContext
@@ -1088,9 +1190,11 @@ export function MoveBoard({
           {board.moveType === "band" &&
             pool.map((p) => (
               <Chip key={p.personId} id={`person:${p.personId}`}>
-                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />
-                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
-                {p.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{p.note}</span>}
+                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="card" />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate font-medium">{p.name}</span>
+                  {p.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{p.note}</span>}
+                </span>
               </Chip>
             ))}
           {board.poolBundles.map((b) => (
@@ -1125,6 +1229,7 @@ export function MoveBoard({
     </DndContext>
     </DragContext.Provider>
     </RunContext.Provider>
+    </GoogleContext.Provider>
     </CandidatesContext.Provider>
   );
 }

@@ -20,6 +20,8 @@ export type BoardSeat = {
   name: string;
   pictureId?: string | null;
   stop: SeatStop;
+  /** picked up / dropped here instead of at home */
+  stopAddress?: string | null;
   at: Date | null;
   address: string | null;
   /** The car this person sat in on the move before, when it was a different one. */
@@ -248,6 +250,7 @@ export async function loadEvent(id: string) {
           name: nameOf(s.personId),
           pictureId: byPerson.get(s.personId)?.person.pictureId ?? null,
           stop: s.stop,
+          stopAddress: s.stopAddress ?? null,
           at: schedule.stops.find((x) => x.personId === s.personId)?.at ?? null,
           address: addressOf(s.personId),
         };

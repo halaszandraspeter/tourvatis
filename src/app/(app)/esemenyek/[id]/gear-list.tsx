@@ -35,6 +35,7 @@ export function GearList({
   needs,
   addable,
   templates,
+  people,
   hasGearMove,
   duplicates = [],
 }: {
@@ -42,6 +43,7 @@ export function GearList({
   needs: Need[];
   addable: Addable[];
   templates: GearTemplateChoice[];
+  people: { id: string; name: string }[];
   hasGearMove: boolean;
   /** items the list brings more than once */
   duplicates?: { name: string; sources: string[] }[];
@@ -110,6 +112,7 @@ export function GearList({
           <AddNeed
             addable={addable}
             templates={templates}
+            people={people}
             onTemplate={(id) => run({ op: "template", gearTemplateId: id })}
             onGear={(ids) => run({ op: "addMany", bundleIds: ids.join(",") })}
           />

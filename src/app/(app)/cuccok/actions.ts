@@ -21,6 +21,8 @@ const BundleForm = z.object({
   /** "practice_room" or "person:<uuid>" */
   home: z.string().regex(/^(practice_room|person:[0-9a-f-]{36})$/, "Válassz helyet"),
   kind: z.enum(gearKind.enumValues).catch("item"),
+  /** whose it is; empty = közös */
+  ownerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable()).catch(null),
   size: z.enum(bundleSizes).nullable().catch(null),
   notes: optText,
 });
@@ -29,7 +31,7 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
   await requireAuth();
   const parsed = parseForm(BundleForm, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { id, name, home, kind, notes, size } = parsed.data;
+  const { id, name, home, kind, notes, size, ownerId } = parsed.data;
   const current = id ? (await db.select({ pictureId: schema.bundle.pictureId }).from(schema.bundle).where(eq(schema.bundle.id, id)))[0]?.pictureId : null;
   let pictureId: string | null | undefined;
   try {
@@ -42,6 +44,7 @@ export async function saveBundle(_prev: ActionResult, fd: FormData): Promise<Act
     kind,
     notes,
     size,
+    ownerId,
     ...(pictureId !== undefined ? { pictureId } : {}),
     home: home === "practice_room" ? ("practice_room" as const) : ("person_home" as const),
     homePersonId: home.startsWith("person:") ? home.slice("person:".length) : null,

@@ -6,15 +6,17 @@ import { Avatar } from "@/components/avatar";
 import { SizeBadge } from "@/components/size-badge";
 import type { BundleSize, GearKind } from "@/db/schema";
 import { buildContents, duplicateItems, type ContentRow } from "@/lib/gear-tree";
+import { GearFilters, useGearFilter, type FilterGear } from "@/components/gear-filters";
 
-export type PickerGear = { id: string; name: string; kind: GearKind; size: BundleSize | null; pictureId: string | null };
+export type PickerGear = FilterGear & { id: string; kind: GearKind; size: BundleSize | null; pictureId: string | null };
 
 /**
  * Tick containers and items for a gear template. Containers show what's inside; a warning lists
  * anything that would come twice (on its own and in a container, or in two containers).
  */
-export function GearPicker({ gear, rows, initial }: { gear: PickerGear[]; rows: ContentRow[]; initial: string[] }) {
+export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]; rows: ContentRow[]; initial: string[]; people: { id: string; name: string }[] }) {
   const [chosen, setChosen] = useState(() => new Set(initial));
+  const f = useGearFilter();
   const contents = useMemo(() => buildContents(rows), [rows]);
   const byId = useMemo(() => new Map(gear.map((g) => [g.id, g])), [gear]);
   const dups = duplicateItems(chosen, contents).filter((d) => byId.has(d.itemId));
@@ -29,9 +31,11 @@ export function GearPicker({ gear, rows, initial }: { gear: PickerGear[]; rows: 
   const items = gear.filter((g) => g.kind === "item");
   const coveredBy = (itemId: string) => (contents.byItem.get(itemId) ?? []).filter((c) => chosen.has(c)).map((c) => byId.get(c)?.name ?? "?");
 
+  // Filtered-out rows stay in the form (hidden), so what was ticked is still saved.
   const row = (g: PickerGear, sub: string | null) => (
     <label
       key={g.id}
+      hidden={!f.match(g)}
       className="flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-checked:border-amber-400 has-checked:bg-amber-50 dark:has-checked:border-amber-700 dark:has-checked:bg-amber-950/40"
     >
       <input type="checkbox" name="bundleIds" value={g.id} checked={chosen.has(g.id)} onChange={() => toggle(g.id)} className="size-4 accent-amber-600" />
@@ -45,8 +49,11 @@ export function GearPicker({ gear, rows, initial }: { gear: PickerGear[]; rows: 
   );
 
   if (!gear.length) return <p className="text-sm text-muted-foreground">Még nincs felvett cucc.</p>;
+  const nShown = gear.filter(f.match).length;
   return (
     <div className="flex flex-col gap-4">
+      <GearFilters f={f} gear={gear} people={people} />
+      {nShown === 0 && <p className="text-sm text-muted-foreground">Nincs ilyen cucc.</p>}
       {dups.length > 0 && (
         <div role="alert" data-testid="dup-warning" className="flex gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -62,7 +69,7 @@ export function GearPicker({ gear, rows, initial }: { gear: PickerGear[]; rows: 
           </div>
         </div>
       )}
-      {containers.length > 0 && (
+      {containers.some(f.match) && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Csomagok</div>
           <div className="grid gap-1.5 sm:grid-cols-2">
@@ -73,7 +80,7 @@ export function GearPicker({ gear, rows, initial }: { gear: PickerGear[]; rows: 
           </div>
         </div>
       )}
-      {items.length > 0 && (
+      {items.some(f.match) && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Tárgyak</div>
           <div className="grid gap-1.5 sm:grid-cols-2">

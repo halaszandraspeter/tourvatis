@@ -72,7 +72,9 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         size: schema.bundle.size,
         pictureId: schema.bundle.pictureId,
         home: schema.bundle.home,
+        homePersonId: schema.bundle.homePersonId,
         homePerson: schema.person.name,
+        ownerId: schema.bundle.ownerId,
       })
       .from(schema.bundle)
       .leftJoin(schema.person, eq(schema.bundle.homePersonId, schema.person.id))
@@ -97,17 +99,16 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   // (without a gear list on the first gear trip, "needed" would be everything, so skip it then).
   const firstGearStep = boards.find((b) => b.gear)?.stepId;
   // Gyülekezés / Hazaindulás: people whose way there / home isn't set up yet.
-  const leftBehind = (b: (typeof boards)[number]) =>
-    b.moveType !== "band"
-      ? b.poolPeople.filter((p) => !p.mode).map((p) => p.name)
-      : [
-          ...b.poolPeople.map((p) => p.name),
-          ...(b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles.map((x) => x.name) : []),
-        ];
+  /** What stays behind on a trip, counted (people, containers, single items). */
+  const leftBehind = (b: (typeof boards)[number]) => {
+    if (b.moveType !== "band") return { people: b.poolPeople.filter((p) => !p.mode).length, containers: 0, items: 0 };
+    const gear = b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles : [];
+    return { people: b.poolPeople.length, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };
+  };
   const moves = new Map(
     boards.map((b) => [
       b.stepId,
-      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} />, summary: summaryOf(b), left: leftBehind(b), leftLabel: b.moveType === "band" ? "Lemarad" : "Még nincs beosztva" },
+      { board: <MoveBoard key={b.stepId} board={b} attending={attendingPeople} candidates={candidates} googleEnabled={hasGoogleKey()} />, summary: summaryOf(b), left: leftBehind(b), leftLabel: b.moveType === "band" ? "Lemarad" : "Még nincs beosztva" },
     ]),
   );
   const warningText = (w: TimelineWarning) =>
@@ -317,7 +318,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         startLabel={boards.find((b) => b.moveType === "gather")?.toLabel ?? startLabel}
       />
 
-      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} hasGearMove={boards.some((b) => b.gear)} duplicates={needDuplicates} />
+      <GearList eventId={event.id} needs={needs} addable={allBundles.filter((b) => !neededIds.has(b.id))} templates={gearTemplates} people={people} hasGearMove={boards.some((b) => b.gear)} duplicates={needDuplicates} />
 
 
       {log.rows.length > 0 && (

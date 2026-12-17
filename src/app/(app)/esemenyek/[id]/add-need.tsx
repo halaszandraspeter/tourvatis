@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, ChevronLeft, LayoutList, MapPin, Package, Plus, Search, X } from "lucide-react";
+import { useState } from "react";
+import { Check, ChevronLeft, LayoutList, Package, Plus } from "lucide-react";
+import { GearFilters, useGearFilter } from "@/components/gear-filters";
 import { Avatar } from "@/components/avatar";
 import { DialogFrame } from "@/components/modal";
 import { SizeBadge } from "@/components/size-badge";
@@ -17,16 +18,14 @@ export type Addable = {
   size: BundleSize | null;
   pictureId: string | null;
   home: "practice_room" | "person_home";
+  homePersonId: string | null;
   homePerson: string | null;
+  /** null = közös */
+  ownerId: string | null;
 };
 export type GearTemplateChoice = { id: string; name: string; n: number };
 
 type Step = "choose" | "template" | "gear";
-const TYPES = [
-  { value: "", label: "Mind" },
-  { value: "container", label: "Csomagok" },
-  { value: "item", label: "Tárgyak" },
-] as const;
 
 /**
  * The gear list's "+": first what to add (a gear template or single pieces of gear) — tapping one
@@ -38,8 +37,11 @@ export function AddNeed({
   templates,
   onTemplate,
   onGear,
+  people,
 }: {
   addable: Addable[];
+  /** names for the place / owner filters */
+  people: { id: string; name: string }[];
   templates: GearTemplateChoice[];
   onTemplate: (id: string) => void;
   onGear: (ids: string[]) => void;
@@ -47,28 +49,14 @@ export function AddNeed({
   const dialog = useDialog();
   const [step, setStep] = useState<Step>("choose");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [tipus, setTipus] = useState<"" | "container" | "item">("");
-  const [hol, setHol] = useState("");
-  const [q, setQ] = useState("");
-
-  const places = useMemo(() => {
-    const homes = [...new Set(addable.flatMap((b) => (b.home === "person_home" && b.homePerson ? [b.homePerson] : [])))].sort((a, b) => a.localeCompare(b, "hu"));
-    return [{ value: "", label: "Bárhol" }, { value: "practice_room", label: "Próbaterem" }, ...homes.map((h) => ({ value: `home:${h}`, label: `${h} otthon` }))];
-  }, [addable]);
-  const needle = q.trim().toLocaleLowerCase("hu");
-  const shown = addable.filter(
-    (b) =>
-      (!tipus || b.kind === tipus) &&
-      (!hol || (hol === "practice_room" ? b.home === "practice_room" : b.home === "person_home" && `home:${b.homePerson}` === hol)) &&
-      (!needle || b.name.toLocaleLowerCase("hu").includes(needle)),
-  );
+  const f = useGearFilter();
+  const shown = addable.filter(f.match);
+  const ownerName = new Map(people.map((p) => [p.id, p.name]));
 
   const open = () => {
     setStep("choose");
     setPicked(new Set());
-    setTipus("");
-    setHol("");
-    setQ("");
+    f.reset();
     dialog.open();
   };
   const toggle = (id: string) =>
@@ -136,60 +124,7 @@ export function AddNeed({
 
         {step === "gear" && (
           <>
-            <div className="flex flex-col gap-2 border-b px-3 pt-2 pb-3" data-testid="need-filters">
-              <div role="radiogroup" aria-label="Típus" className="grid grid-cols-3 rounded-xl border bg-muted/40 p-1">
-                {TYPES.map((t) => (
-                  <button
-                    key={t.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={tipus === t.value}
-                    onClick={() => setTipus(t.value)}
-                    className={cn(
-                      "flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium",
-                      tipus === t.value ? "bg-amber-600 text-white shadow-sm" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <label className="relative flex min-w-0 flex-1 items-center">
-                  <MapPin className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
-                  <span className="sr-only">Hol van</span>
-                  <select
-                    value={hol}
-                    onChange={(e) => setHol(e.target.value)}
-                    className={cn(
-                      "h-10 w-full appearance-none truncate rounded-xl border bg-transparent pr-3 pl-9 text-sm outline-none dark:bg-input/30",
-                      hol && "border-amber-600 text-amber-700 dark:text-amber-300",
-                    )}
-                    data-testid="need-place-filter"
-                  >
-                    {places.map((p) => (
-                      <option key={p.value} value={p.value}>{p.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="relative flex min-w-0 flex-1 items-center">
-                  <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
-                  <input
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    placeholder="Keresés"
-                    aria-label="Keresés névre"
-                    className="h-10 w-full rounded-xl border bg-transparent pr-8 pl-9 text-sm outline-none dark:bg-input/30"
-                    data-testid="need-search"
-                  />
-                  {q && (
-                    <button type="button" onClick={() => setQ("")} className="absolute right-2 text-muted-foreground" aria-label="Keresés törlése">
-                      <X className="size-4" />
-                    </button>
-                  )}
-                </label>
-              </div>
-            </div>
+            <GearFilters f={f} gear={addable} people={people} className="border-b px-3 pt-2 pb-3" />
             <ul data-scroll className="max-h-[50vh] overflow-y-auto overscroll-contain p-2 max-sm:max-h-[42dvh]">
               {shown.map((b) => {
                 const on = picked.has(b.id);
@@ -205,7 +140,9 @@ export function AddNeed({
                       <Avatar kind={b.kind === "container" ? "container" : "bundle"} name={b.name} pictureId={b.pictureId} size="sm" />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate">{b.name}</span>
-                        <span className="truncate text-xs text-muted-foreground">{b.home === "person_home" ? `${b.homePerson ?? "?"} otthon` : "Próbaterem"}</span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {b.home === "person_home" ? `${b.homePerson ?? "?"} otthon` : "Próbaterem"} · {b.ownerId ? (ownerName.get(b.ownerId) ?? "?") : "közös"}
+                        </span>
                       </span>
                       <SizeBadge size={b.size} />
                       <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md border", on && "border-primary bg-primary text-primary-foreground")}>

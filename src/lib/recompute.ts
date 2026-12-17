@@ -70,8 +70,21 @@ export async function loadVehicles(eventId: string) {
  *    travel time of everyone not in a car (public transport checked for that hour).
  * Departure times come from the timeline, so traffic and timetables are for the right time of day.
  */
-export async function recomputeEvent(eventId: string, opts: { force?: boolean } = {}) {
+export async function recomputeEvent(eventId: string, opts: { force?: boolean; routes?: boolean } = {}) {
   await syncMirrors(eventId);
+  if (opts.routes === false) {
+    // Only gear changed: no travel time can change, so no route is asked for.
+    const [ev] = await db.select().from(schema.event).where(eq(schema.event.id, eventId));
+    if (!ev) return;
+    const [stepRows, cfg] = await Promise.all([
+      db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
+      getSettings(),
+    ]);
+    const tl = computeTimeline(ev, stepRows, cfg).steps;
+    await syncGatherHomeGear(eventId, tl);
+    await regenerateEventMoves(ev, tl);
+    return;
+  }
   const [row] = await db
     .select({ event: schema.event, venue: schema.venue })
     .from(schema.event)
@@ -100,6 +113,8 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
     const a = personId ? byPerson.get(personId) : null;
     return a ? (coords(a.ep.originLat, a.ep.originLng) ?? coords(a.person.lat, a.person.lng)) : null;
   };
+  /** Where a rider gets in / out: their seat's own address, else their home. */
+  const stopPos = (x: { personId: string; stopLat: number | null; stopLng: number | null }) => coords(x.stopLat, x.stopLng) ?? homeOf(x.personId);
   const isDirect = (personId: string | null) => Boolean(personId && byPerson.get(personId)?.ep.goesDirect);
   const nameOf = (personId: string) => byPerson.get(personId)?.person.name ?? "?";
 
@@ -136,7 +151,9 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
   ) {
     if (!routingEnabled() || !origin || !destination) return null;
     // A stop without coordinates must not break the whole car: route around it, name it in the note.
-    const list = stops.filter((s) => s.pos);
+    // Stops go in a fixed order (Google reorders them anyway), so reordering the riders in the
+    // car asks the same question again and the cached answer is used.
+    const list = stops.filter((s) => s.pos).sort((a, b) => a.personId.localeCompare(b.personId));
     const missing = stops.filter((s) => !s.pos).map((s) => nameOf(s.personId));
     const r = await route({ origin, destination, waypoints: list.map((s) => s.pos!), mode: "DRIVE", departAt, optimizeOrder: true });
     if (r.error) carNotes.set(carId, `Útvonal hiba: ${r.error}`);
@@ -171,7 +188,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
             .map(async (c) => {
               const enroute = seats.filter((x) => x.eventCarId === c.id && x.stop === "enroute");
               const min = enroute.length
-                ? await vehicleRoute(c.id, enroute.map((x) => ({ seatId: x.id, personId: x.personId, pos: homeOf(x.personId) })), from, to, s.start)
+                ? await vehicleRoute(c.id, enroute.map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) })), from, to, s.start)
                 : baseline;
               if (!c.driverId) carNotes.set(c.id, "Nincs sofőr.");
               routeMins.set(c.id, min);
@@ -221,11 +238,12 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean } 
               const place = direct ? venuePos : meetingPlace;
               const home = homeOf(c.driverId);
               if (!home && routingEnabled()) carNotes.set(c.id, "A sofőrnek nincs címe koordinátával.");
-              const stops = riders.filter((x) => x.stop === "home").map((x) => ({ seatId: x.id, personId: x.personId, pos: homeOf(x.personId) }));
+              const stops = riders.filter((x) => x.stop === "home").map((x) => ({ seatId: x.id, personId: x.personId, pos: stopPos(x) }));
               let min: number | null;
               if (gather) {
                 const deadline = gatherDeadline(s, timeline, direct, settings.arrivalBufferMin);
-                const guess = c.routeMin ?? 30;
+                // Rounded, so the departure (and with it the cache slot) doesn't shift after every recompute.
+                const guess = Math.ceil((c.routeMin ?? 30) / 30) * 30;
                 min = await vehicleRoute(c.id, stops, home, place, deadline && new Date(deadline.getTime() - guess * 60_000));
               } else {
                 min = await vehicleRoute(c.id, stops, place, home, disperseStart(s, timeline, direct));
