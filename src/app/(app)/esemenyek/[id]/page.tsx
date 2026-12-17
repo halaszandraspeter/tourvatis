@@ -43,14 +43,17 @@ import { stepLabel } from "@/lib/timeline";
 function summaryOf(b: Board) {
   const parts: string[] = [];
   if (b.cars.length) parts.push(`${b.cars.length} autó`);
+  const pool = b.poolPeople.filter((p) => !p.direct);
+  const direct = b.poolPeople.length - pool.length;
   if (b.moveType === "band") {
     // A trip: who has no car yet, and who goes on their own (set by holding their card).
-    const unset = b.poolPeople.filter((p) => !p.mode).length;
+    const unset = pool.filter((p) => !p.mode).length;
     if (unset) parts.push(`${unset} nincs autóban`);
-    if (b.poolPeople.length > unset) parts.push(`${b.poolPeople.length - unset} saját úton`);
-  } else if (b.poolPeople.length) parts.push(`${b.poolPeople.length} saját úton`);
+    if (pool.length > unset) parts.push(`${pool.length - unset} saját úton`);
+  } else if (pool.length) parts.push(`${pool.length} saját úton`);
+  if (direct) parts.push(`${direct} egyenesen`);
   if (b.gear && b.poolBundles.length) parts.push(`${b.poolBundles.length} cucc nincs bepakolva`);
-  if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} ellentmondás`);
+  if (b.warnings.length) parts.push(`⚠ ${b.warnings.length} figyelmeztetés`);
   return parts.join(" · ") || null;
 }
 
@@ -93,7 +96,8 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       .orderBy(asc(schema.gearTemplate.name)),
   ]);
   const neededIds = new Set(needs.map((n) => n.bundleId));
-  const attendeeIds = new Set(attendees.map((a) => a.person.id));
+  // On the list = coming; the "+" offers everyone else (those taken off too).
+  const attendeeIds = new Set(attendees.filter((a) => a.ep.attending).map((a) => a.person.id));
   const others = people.filter((p) => !attendeeIds.has(p.id));
   // Everyone active who is not coming yet: putting them into a car adds them to the event.
   const comingIds = new Set(attendees.filter((a) => a.ep.attending).map((a) => a.person.id));
@@ -107,9 +111,10 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   // Gyülekezés / Hazaindulás: people whose way there / home isn't set up yet.
   /** What stays behind on a trip, counted (people, containers, single items). */
   const leftBehind = (b: (typeof boards)[number]) => {
-    if (b.moveType !== "band") return { people: b.poolPeople.filter((p) => !p.mode).length, containers: 0, items: 0 };
+    const unset = b.poolPeople.filter((p) => !p.mode && !p.direct).length;
+    if (b.moveType !== "band") return { people: unset, containers: 0, items: 0 };
     const gear = b.gear && (needs.length > 0 || b.stepId !== firstGearStep) ? b.poolBundles : [];
-    return { people: b.poolPeople.filter((p) => !p.mode).length, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };
+    return { people: unset, containers: gear.filter((x) => x.container).length, items: gear.filter((x) => !x.container).length };
   };
   const moves = new Map(
     boards.map((b) => [
@@ -328,7 +333,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
 
       <AttendeeList
         eventId={event.id}
-        attendees={attendees}
+        attendees={attendees.filter((a) => a.ep.attending)}
         others={others}
         arrivalBufferMin={settings.arrivalBufferMin}
         meId={me.id}

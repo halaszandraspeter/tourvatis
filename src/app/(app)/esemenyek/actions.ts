@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
 import { addressShape, checkbox, isUuid, optNumber, optText, parseForm, reqText } from "@/lib/form-data";
-import { movePlaces, travelModes } from "@/lib/labels";
+import { movePlaces } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
 import { copyBoardFromEvent, removePersonFromEvent } from "@/lib/board";
 import { logChange, requireAuth } from "@/lib/session";
@@ -461,53 +461,28 @@ export async function refreshRoutes(fd: FormData) {
   revalidatePath(`/esemenyek/${id}`);
 }
 
-const UpdateAttendee = z.object({
-  id: z.uuid(),
-  attending: checkbox,
-  goesDirect: checkbox,
-  travelMode: z.preprocess((v) => (v === "" ? null : v), z.enum(travelModes).nullable()),
-  ...addressShape,
-});
-
-export async function updateAttendee(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+/**
+ * Off the event (being on the list means coming). Kept as "not coming" so the people who come
+ * by default aren't added back; the Emberek "+" offers them again.
+ */
+export async function removeAttendee(fd: FormData) {
   await requireAuth();
-  const parsed = parseForm(UpdateAttendee, fd);
-  if (!parsed.success) return { error: parsed.error };
-  const v = parsed.data;
+  const id = String(fd.get("id") ?? "");
+  if (!isUuid(id)) return;
   const [row] = await db
     .select({ ep: schema.eventPerson, person: schema.person, event: schema.event })
     .from(schema.eventPerson)
     .innerJoin(schema.person, eq(schema.eventPerson.personId, schema.person.id))
     .innerJoin(schema.event, eq(schema.eventPerson.eventId, schema.event.id))
-    .where(eq(schema.eventPerson.id, v.id));
-  if (!row) return { error: "Ismeretlen résztvevő" };
-
-  await db
-    .update(schema.eventPerson)
-    .set({
-      attending: v.attending,
-      goesDirect: v.goesDirect,
-      travelMode: v.travelMode,
-      originAddress: v.address,
-      originLat: v.address ? v.lat : null,
-      originLng: v.address ? v.lng : null,
-    })
-    .where(eq(schema.eventPerson.id, v.id));
-  if (!v.attending && row.ep.attending) {
-    // Someone who isn't coming can't sit in a car.
-    await removePersonFromEvent(row.event.id, row.person.id);
-  }
+    .where(eq(schema.eventPerson.id, id));
+  if (!row) return;
+  await db.update(schema.eventPerson).set({ attending: false }).where(eq(schema.eventPerson.id, id));
+  // Someone who isn't coming can't sit in a car.
+  await removePersonFromEvent(row.event.id, row.person.id);
   await recomputeEvent(row.event.id);
-
-  const parts: string[] = [];
-  if (v.attending !== row.ep.attending) parts.push(v.attending ? "jön" : "nem jön");
-  if (v.goesDirect !== row.ep.goesDirect) parts.push(v.goesDirect ? "egyenesen a helyszínre megy" : "a próbaterembe jön");
-  if (v.travelMode !== row.ep.travelMode) parts.push("közlekedés módosítva");
-  if (v.address !== row.ep.originAddress) parts.push(v.address ? `indul: ${v.address}` : "otthonról indul");
-  await logChange("event", row.event.id, `${row.event.title} · ${row.person.name}: ${parts.join(", ") || "módosítva"}`);
+  await logChange("event", row.event.id, `${row.event.title} · ${row.person.name}: nem jön`);
   revalidatePath(`/esemenyek/${row.event.id}`);
   revalidatePath("/");
-  return { ok: true };
 }
 
 /** Several people at once (the Emberek "+"). */

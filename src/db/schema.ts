@@ -253,7 +253,10 @@ export const eventPerson = pgTable(
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
     attending: boolean().notNull().default(true),
+    /** goes straight to the venue (skips the trips before the concert) */
     goesDirect: boolean("goes_direct").notNull().default(false),
+    /** goes home straight from the venue (skips the trips after the concert) */
+    homeDirect: boolean("home_direct").notNull().default(false),
     /** Overrides for this event; null = use the person's defaults. */
     travelMode: travelMode("travel_mode"),
     originAddress: text("origin_address"),

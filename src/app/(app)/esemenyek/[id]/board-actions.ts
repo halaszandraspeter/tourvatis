@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { logChange, requireAuth } from "@/lib/session";
@@ -11,6 +11,7 @@ import { copyMove, fillEmptyDrivers, removePersonFromMove, sourceMove } from "@/
 import { autoAssignForCar } from "@/lib/gear-server";
 import { moveType } from "@/lib/timeline";
 import { hasGoogleKey } from "@/lib/google";
+import { directSide } from "@/lib/moves";
 
 const optId = z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable());
 
@@ -47,15 +48,40 @@ const Op = z.discriminatedUnion("op", [
   /** several passengers / several pieces of gear into one car at once (comma-separated ids) */
   z.object({ op: z.literal("placePeople"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
   z.object({ op: z.literal("placeBundles"), stepId: z.uuid(), eventCarId: z.uuid(), bundleIds: ids }),
-  /** fill again from the move it is copied from */
-  z.object({ op: z.literal("copySource"), stepId: z.uuid() }),
+  /** follow the move it is copied from (copies it now) or stop following it (keeps what's on it) */
+  z.object({ op: z.literal("mirror"), stepId: z.uuid(), on: z.enum(["1", "0"]) }),
   z.object({ op: z.literal("clearMove"), stepId: z.uuid() }),
   /** the move was opened: from now on it is edited on its own */
   z.object({ op: z.literal("own"), stepId: z.uuid() }),
+  /** Straight to the venue (on a move before the concert) / home from it (after it), or not. */
+  z.object({ op: z.literal("setDirect"), stepId: z.uuid(), personId: z.uuid(), on: z.enum(["1", "0"]) }),
+  /**
+   * Where someone starts from / goes home to on this event ("" = their home address again).
+   * With a seat: they get in / out there too (Gyülekezés / Hazaindulás "Másik cím" / "Otthon").
+   */
+  z.object({
+    op: z.literal("setOrigin"),
+    stepId: z.uuid(),
+    personId: z.uuid(),
+    address: z.string().trim().optional().default(""),
+    lat: z.coerce.number().optional(),
+    lng: z.coerce.number().optional(),
+    seatId: optId.optional(),
+  }),
   /** How someone travels on their own on this event (walk, bike, transit…). */
   z.object({ op: z.literal("setMode"), stepId: z.uuid(), personId: z.uuid(), mode: z.preprocess((v) => (v === "" ? null : v), z.enum(travelModes).nullable()) }),
 ]);
 export type BoardOp = z.input<typeof Op>;
+
+/** The event's steps in run sheet order (what "before / after the concert" goes by). */
+const stepsOf = (eventId: string) =>
+  db.select({ id: schema.eventStep.id, kind: schema.eventStep.kind }).from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+
+/** Which moves a "direct" choice covers: every move on that side of the concert. */
+async function movesOnSide(eventId: string, side: "there" | "back") {
+  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  return steps.filter((s) => s.kind === "move" && directSide({ id: s.id, moveType: moveType(s) }, steps) === side);
+}
 
 async function stepRow(stepId: string) {
   const [s] = await db.select().from(schema.eventStep).where(eq(schema.eventStep.id, stepId));
@@ -139,6 +165,77 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         db.select({ name: schema.person.name }).from(schema.person).where(eq(schema.person.id, op.personId)),
       ]);
       await logChange("event", eventId, `${ev?.title ?? ""} · ${p?.name ?? "?"}: ${op.mode ? travelModeLabel[op.mode] : "még nincs eldöntve"}`);
+      revalidatePath(`/esemenyek/${eventId}`);
+      revalidatePath("/");
+      return {};
+    }
+    case "setOrigin": {
+      const address = op.address || null;
+      const located = op.lat != null && op.lng != null && !Number.isNaN(op.lat) && !Number.isNaN(op.lng);
+      if (address && !located && hasGoogleKey()) return { error: "Válaszd ki a címet a javaslatok közül." };
+      await db
+        .update(schema.eventPerson)
+        .set({ originAddress: address, originLat: address && located ? op.lat! : null, originLng: address && located ? op.lng! : null })
+        .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
+      // Picked up / dropped at that address from now on: a seat's own address on the way there /
+      // home gives way to it.
+      const homeMoves = (await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId))).filter((s) => {
+        const t = moveType(s);
+        return t === "gather" || t === "disperse";
+      });
+      if (homeMoves.length) {
+        const carIds = (
+          await db.select({ id: schema.eventCar.id }).from(schema.eventCar).where(inArray(schema.eventCar.stepId, homeMoves.map((s) => s.id)))
+        ).map((c) => c.id);
+        if (carIds.length) {
+          await db
+            .update(schema.eventSeat)
+            .set({ stopAddress: null, stopLat: null, stopLng: null })
+            .where(and(inArray(schema.eventSeat.eventCarId, carIds), eq(schema.eventSeat.personId, op.personId)));
+        }
+      }
+      if (op.seatId) await db.update(schema.eventSeat).set({ stop: "home" }).where(eq(schema.eventSeat.id, op.seatId));
+      // Not a change of the card itself (it stays mirrored): just the person's address.
+      await recomputeEvent(eventId);
+      const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+      await logChange("event", eventId, `${ev?.title ?? ""} · ${await nameOf(op.personId)}: ${address ? `cím ezen az eseményen: ${address}` : "lakcímről"}`);
+      revalidatePath(`/esemenyek/${eventId}`);
+      revalidatePath("/");
+      return {};
+    }
+    case "setDirect": {
+      const side = directSide({ id: stepId, moveType: kind }, await stepsOf(eventId));
+      const on = op.on === "1";
+      await db
+        .update(schema.eventPerson)
+        .set(side === "there" ? { goesDirect: on } : { homeDirect: on })
+        .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
+      // Going straight there / home: off every car on that side of the concert.
+      if (on) for (const m of await movesOnSide(eventId, side)) await removePersonFromMove(m.id, op.personId);
+      await recomputeEvent(eventId);
+      const name = await nameOf(op.personId);
+      const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+      const what = side === "there" ? (on ? "egyenesen a helyszínre megy" : "a többiekkel megy") : on ? "a helyszínről egyenesen haza megy" : "a többiekkel jön vissza";
+      await logChange("event", eventId, `${ev?.title ?? ""} · ${name}: ${what}`);
+      revalidatePath(`/esemenyek/${eventId}`);
+      revalidatePath("/");
+      return {};
+    }
+    case "mirror": {
+      if (op.on === "1") {
+        const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(schema.eventStep.sort);
+        const src = sourceMove(steps, stepId);
+        if (!src) return { error: "Nincs mit tükrözni" };
+        await db.update(schema.eventStep).set({ manifestOwn: false }).where(eq(schema.eventStep.id, stepId));
+        await copyMove(eventId, src, step);
+        summary = `tükrözi: „${src.label}”`;
+      } else {
+        await db.update(schema.eventStep).set({ manifestOwn: true }).where(eq(schema.eventStep.id, stepId));
+        summary = "tükrözés kikapcsolva";
+      }
+      await recomputeEvent(eventId);
+      const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+      await logChange("event", eventId, `${ev?.title ?? ""} · ${where}: ${summary}`);
       revalidatePath(`/esemenyek/${eventId}`);
       revalidatePath("/");
       return {};
@@ -305,14 +402,6 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       } else summary = `${b?.name ?? "?"} kivéve`;
       break;
     }
-    case "copySource": {
-      const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(schema.eventStep.sort);
-      const src = sourceMove(steps, stepId);
-      if (!src) return { error: "Nincs mit lemásolni" };
-      await copyMove(eventId, src, step);
-      summary = `újra „${src.label}” alapján`;
-      break;
-    }
     case "clearMove": {
       await db.delete(schema.eventCar).where(eq(schema.eventCar.stepId, stepId));
       await db.delete(schema.eventBundle).where(eq(schema.eventBundle.stepId, stepId));
@@ -323,6 +412,22 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
 
   // The first person in a car drives: a car that lost its driver gets its first passenger.
   await fillEmptyDrivers(stepId);
+  // Someone put into a car here isn't going straight to / from the venue on this side any more.
+  {
+    const side = directSide({ id: stepId, moveType: kind }, await stepsOf(eventId));
+    const inCars = await db
+      .select({ driverId: schema.eventCar.driverId, personId: schema.eventSeat.personId })
+      .from(schema.eventCar)
+      .leftJoin(schema.eventSeat, eq(schema.eventSeat.eventCarId, schema.eventCar.id))
+      .where(eq(schema.eventCar.stepId, stepId));
+    const ids = [...new Set(inCars.flatMap((r) => [r.driverId, r.personId]).filter((x): x is string => Boolean(x)))];
+    if (ids.length) {
+      await db
+        .update(schema.eventPerson)
+        .set(side === "there" ? { goesDirect: false } : { homeDirect: false })
+        .where(and(eq(schema.eventPerson.eventId, eventId), inArray(schema.eventPerson.personId, ids)));
+    }
+  }
   // Any change makes the move its own: it no longer follows the move it was copied from.
   if (!step.manifestOwn) await db.update(schema.eventStep).set({ manifestOwn: true }).where(eq(schema.eventStep.id, stepId));
   if (touchedCar) {

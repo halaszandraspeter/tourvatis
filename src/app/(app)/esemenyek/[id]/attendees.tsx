@@ -1,18 +1,16 @@
 import { Car } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { ACCENTS } from "@/lib/colors";
-import { Users } from "lucide-react";
+import { UserMinus, Users } from "lucide-react";
 import { PAGE_SECTION, SECTION_HEAD, SectionTitle } from "@/components/section-title";
 import { AddPeople } from "./add-people";
 import type { Person } from "@/db/schema";
-import { AddressInput } from "@/components/address-input";
-import { ActionForm, Field, NativeSelect } from "@/components/form";
+import { SubmitButton } from "@/components/form";
 import type { Attendee } from "@/lib/events";
-import { hasGoogleKey } from "@/lib/google";
-import { roleLabel, travelModeLabel, travelModes } from "@/lib/labels";
+import { roleLabel } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { updateAttendee } from "../actions";
+import { removeAttendee } from "../actions";
 
 export { modeIcon } from "@/components/travel-mode";
 import { modeIcon } from "@/components/travel-mode";
@@ -32,7 +30,6 @@ export function AttendeeList({
   meId: string;
   startLabel?: string;
 }) {
-  const google = hasGoogleKey();
   return (
     <section className={PAGE_SECTION}>
       <div className={SECTION_HEAD}>
@@ -78,37 +75,13 @@ export function AttendeeList({
                     </p>
                   </div>
                 )}
-                <div className="border-t px-3 py-3">
-                  <ActionForm action={updateAttendee}>
-                    <input type="hidden" name="id" value={a.ep.id} />
-                    <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" name="attending" defaultChecked={a.ep.attending} className="size-4" /> Jön
-                      </label>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" name="goesDirect" defaultChecked={a.ep.goesDirect} className="size-4" /> Egyenesen a helyszínre megy
-                      </label>
-                    </div>
-                    <Field label="Közlekedés ezen a napon" htmlFor={`mode-${a.ep.id}`}>
-                      <NativeSelect id={`mode-${a.ep.id}`} name="travelMode" defaultValue={a.ep.travelMode ?? ""}>
-                        <option value="">Szokásos ({travelModeLabel[a.person.travelMode]})</option>
-                        {travelModes.map((m) => (
-                          <option key={m} value={m}>{travelModeLabel[m]}</option>
-                        ))}
-                      </NativeSelect>
-                    </Field>
-                    <Field label="Honnan indul" htmlFor={`origin-${a.ep.id}`} hint={`Üresen hagyva: lakcím (${a.person.address ?? "nincs megadva"}).`}>
-                      <AddressInput
-                        id={`origin-${a.ep.id}`}
-                        defaultAddress={a.ep.originAddress}
-                        defaultLat={a.ep.originLat}
-                        defaultLng={a.ep.originLng}
-                        googleEnabled={google}
-                        placeholder="Otthonról"
-                      />
-                    </Field>
-                  </ActionForm>
-                </div>
+                {/* How they travel is set on the travel cards (hold a person there). */}
+                <form action={removeAttendee} className="border-t px-3 py-3">
+                  <input type="hidden" name="id" value={a.ep.id} />
+                  <SubmitButton variant="outline" className="text-destructive hover:text-destructive">
+                    <UserMinus /> Levétel az eseményről
+                  </SubmitButton>
+                </form>
               </details>
             </li>
           );

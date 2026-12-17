@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { carriesGear, moveType } from "./timeline";
+import { directOn, directSide } from "./moves";
 
 type StepRow = typeof schema.eventStep.$inferSelect;
 
@@ -94,7 +95,10 @@ export async function copyMove(eventId: string, from: StepRow, to: StepRow) {
  * Called after every board change.
  */
 export async function syncMirrors(eventId: string) {
-  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  const [steps, people] = await Promise.all([
+    db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort)),
+    db.select().from(schema.eventPerson).where(eq(schema.eventPerson.eventId, eventId)),
+  ]);
   for (const s of steps) {
     if (s.kind !== "move" || s.manifestOwn) continue;
     const src = sourceMove(steps, s.id);
@@ -103,6 +107,22 @@ export async function syncMirrors(eventId: string) {
     // clash must not fail the change that triggered it.
     try {
       await copyMove(eventId, src, s);
+      // Whoever goes straight to / home from the venue on this side isn't in the copy's cars.
+      const side = directSide({ id: s.id, moveType: moveType(s) }, steps);
+      const direct = people.filter((p) => directOn(p, side));
+      if (direct.length) {
+        // Their own car goes with them: it isn't in the copy either (its riders are left unplaced).
+        const ids = new Set(direct.map((p) => p.personId));
+        const theirs = await db
+          .select({ id: schema.eventCar.id, ownerId: schema.car.ownerId })
+          .from(schema.eventCar)
+          .innerJoin(schema.car, eq(schema.eventCar.carId, schema.car.id))
+          .where(eq(schema.eventCar.stepId, s.id));
+        const gone = theirs.filter((c) => ids.has(c.ownerId)).map((c) => c.id);
+        if (gone.length) await db.delete(schema.eventCar).where(inArray(schema.eventCar.id, gone));
+      }
+      for (const p of direct) await removePersonFromMove(s.id, p.personId);
+      if (direct.length) await fillEmptyDrivers(s.id);
     } catch (e) {
       console.warn(`syncMirrors: copy into ${s.id} failed, retried on the next change`, e);
     }

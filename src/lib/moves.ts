@@ -50,6 +50,18 @@ export function directDeparture(steps: ComputedStep[]): Date | null {
   return returnMove(steps)?.start ?? activeSteps(steps).find((s) => s.kind === "show")?.end ?? null;
 }
 
+/**
+ * Which "straight to / from the venue" setting a move looks at: the way there (gathering, trips
+ * before the concert) or the way back (trips after it, going home).
+ */
+export function directSide(step: Pick<ComputedStep, "id" | "moveType">, steps: Pick<ComputedStep, "id" | "kind">[]): "there" | "back" {
+  if (step.moveType === "gather") return "there";
+  if (step.moveType === "disperse") return "back";
+  const show = steps.findIndex((s) => s.kind === "show");
+  return show >= 0 && steps.findIndex((s) => s.id === step.id) > show ? "back" : "there";
+}
+export const directOn = (ep: { goesDirect: boolean; homeDirect: boolean }, side: "there" | "back") => (side === "there" ? ep.goesDirect : ep.homeDirect);
+
 /** The moment a gather move's people have to be at its destination. */
 export function gatherDeadline(step: ComputedStep, steps: ComputedStep[], direct: boolean, arrivalBufferMin: number) {
   const at = direct ? directArrival(steps) : step.start;

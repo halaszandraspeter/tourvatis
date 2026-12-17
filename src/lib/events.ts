@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { BundleSize, SeatStop } from "@/db/schema";
 import { accentKey, type AccentKey } from "./colors";
 import { loadCarColors } from "./car-colors";
-import { homeTime, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
+import { directOn, directSide, homeTime, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
 import { loadVehicles, startPoint } from "./recompute";
 import { getSettings } from "./settings";
 import { activeSteps, carriesGear, computeTimeline, outboundMove, returnMove, stepLabel, type ComputedStep, type MovePlace, type MoveType } from "./timeline";
@@ -26,13 +26,27 @@ export type BoardSeat = {
   stopAddress?: string | null;
   at: Date | null;
   address: string | null;
+  /** this event's address for them instead of their home (see BoardPerson.origin) */
+  origin?: string | null;
   /** The car this person sat in on the move before, when it was a different one. */
   fromCar?: string | null;
   /** Band moves: already travelling with the band (sat in a car on an earlier band move). */
   rodeBand?: boolean;
 };
-export type BoardPerson = { personId: string; name: string; pictureId?: string | null; /** chosen colour (null: automatic) */ color?: string | null };
+export type BoardPerson = {
+  personId: string;
+  name: string;
+  pictureId?: string | null;
+  /** chosen colour (null: automatic) */
+  color?: string | null;
+  /** where they start from / go home to on this event, when not their home address */
+  origin?: string | null;
+  /** their home address */
+  home?: string | null;
+};
 export type PoolPerson = BoardPerson & {
+  /** goes straight to the venue / home from it (see Board.directSide): not on this move's cars */
+  direct?: boolean;
   note?: string | null;
   mode?: TravelMode | null;
   time?: Date | null;
@@ -95,6 +109,8 @@ export type Board = {
   cars: BoardCar[];
   /** gather / disperse: people travelling on their own; band: people not in a car yet */
   poolPeople: PoolPerson[];
+  /** what "direct" means on this move: straight to the venue, or home straight from it */
+  directSide: "there" | "back";
   /**
    * How people travel on their own can be set here (Gyülekezés, Hazaindulás; a trip only when the
    * event has no Gyülekezés, so the trip is how they get there). The choice is one per event.
@@ -205,16 +221,27 @@ export async function loadEvent(id: string) {
     name: nameOf(pid),
     pictureId: byPerson.get(pid)?.person.pictureId ?? null,
     color: byPerson.get(pid)?.person.color ?? null,
+    origin: byPerson.get(pid)?.ep.originAddress ?? null,
+    home: byPerson.get(pid)?.person.address ?? null,
   });
   const addressOf = (pid: string) => {
     const a = byPerson.get(pid);
     return a ? (a.ep.originAddress ?? a.person.address) : null;
   };
-  const isDirect = (pid: string | null) => Boolean(pid && byPerson.get(pid)?.ep.goesDirect);
+  /** straight to the venue (on the way there) / home from it (on the way back), for this move */
+  const directAt = (step: ComputedStep) => {
+    const side = directSide(step, timeline.steps);
+    return (pid: string | null) => {
+      const ep = pid ? byPerson.get(pid)?.ep : undefined;
+      return Boolean(ep && directOn(ep, side));
+    };
+  };
   const attending = attendeeRows.filter((a) => a.ep.attending);
   const travelOf = (stepId: string, pid: string) => personMoves.find((m) => m.stepId === stepId && m.personId === pid);
-  const peopleFor = (stepId: string) =>
-    attending.map((a) => ({ personId: a.person.id, goesDirect: a.ep.goesDirect, travelMin: travelOf(stepId, a.person.id)?.travelMin ?? null }));
+  const peopleFor = (step: ComputedStep) => {
+    const direct = directAt(step);
+    return attending.map((a) => ({ personId: a.person.id, goesDirect: direct(a.person.id), travelMin: travelOf(step.id, a.person.id)?.travelMin ?? null }));
+  };
 
   const carInfo = new Map(allCars.map((c) => [c.car.id, c]));
   const bundleById = new Map(allBundles.map((b) => [b.id, b]));
@@ -247,7 +274,7 @@ export async function loadEvent(id: string) {
 
   const plansByStep = new Map<string, Map<string, PersonMovePlan>>();
   for (const s of moveSteps) {
-    if (s.skipReason === null) plansByStep.set(s.id, movePlans(s, timeline.steps, vehicles, peopleFor(s.id), settings.arrivalBufferMin));
+    if (s.skipReason === null) plansByStep.set(s.id, movePlans(s, timeline.steps, vehicles, peopleFor(s), settings.arrivalBufferMin));
   }
 
   // Home belongings loaded at the gathering (see syncGatherHomeGear): they are in that car when
@@ -269,6 +296,7 @@ export async function loadEvent(id: string) {
     allBundles.filter((b) => b.home === "person_home" && b.homePersonId === personId && eventGearIds.has(b.id)).map((b) => b.name);
 
   const buildBoard = (step: ComputedStep): Board => {
+    const isDirect = directAt(step);
     const moveCars = cars.filter((c) => c.stepId === step.id);
     const instructions: string[] = [];
     const placed = new Set<string>();
@@ -291,6 +319,7 @@ export async function loadEvent(id: string) {
           color: byPerson.get(s.personId)?.person.color ?? null,
           stop: s.stop,
           stopAddress: s.stopAddress ?? null,
+          origin: byPerson.get(s.personId)?.ep.originAddress ?? null,
           at: schedule.stops.find((x) => x.personId === s.personId)?.at ?? null,
           address: addressOf(s.personId),
         };
@@ -383,7 +412,7 @@ export async function loadEvent(id: string) {
           .map((b) => ({ ...bundleOf(b.id), where: carOfHere.get(b.id) }))
       : [];
     const plans = plansByStep.get(step.id);
-    const pool = attending.filter((a) => !placed.has(a.person.id) && !(step.moveType === "band" && a.ep.goesDirect));
+    const pool = attending.filter((a) => !placed.has(a.person.id));
     const setsMode = step.moveType !== "band" || !timeline.steps.some((s) => s.moveType === "gather" && s.skipReason === null);
     // Someone travelling on their own brings the gear that lives at their home.
     const selfTravellers = new Set(pool.map((a) => a.person.id));
@@ -417,6 +446,7 @@ export async function loadEvent(id: string) {
         const t = p?.kind === "self" ? (step.moveType === "gather" ? p.start : p.end) : null;
         return {
           ...personOf(a.person.id),
+          direct: isDirect(a.person.id),
           note: step.moveType === "band" ? null : (note ?? (t ? null : "még nincs számolva")),
           // How they travel on their own (this event's choice, else their usual one).
           // Chosen for this event (Gyülekezés / Hazaindulás pool): null = not set up yet.
@@ -428,6 +458,7 @@ export async function loadEvent(id: string) {
           time: t,
         };
       }),
+      directSide: directSide(step, timeline.steps),
       poolBundles: unbundled
         .filter((b) => !brought.has(b.id))
         .map((b) => ({ ...bundleOf(b.id), where: isFirstGear ? nameLoc(locBeforeBand(b.id) ?? null) : undefined })),
@@ -439,7 +470,7 @@ export async function loadEvent(id: string) {
         .filter((c) => !usedCarIds.has(c.car.id))
         .map((c) => ({ carId: c.car.id, plate: c.car.plate, ownerName: c.ownerName, color: colors.get(c.car.id) ?? ("slate" as const) })),
       ownCarDrivers: attending
-        .filter((a) => !drivers.has(a.person.id) && !(step.moveType === "band" && a.ep.goesDirect))
+        .filter((a) => !drivers.has(a.person.id) && !(step.moveType === "band" && isDirect(a.person.id)))
         .map((a) => personOf(a.person.id)),
       warnings: [],
       keepable:
@@ -478,13 +509,12 @@ export async function loadEvent(id: string) {
     }
   }
 
-  // Contradictions between a move someone edited and the move it was first copied from.
+  // Whether a move edited on its own still matches the one it copies (then re-copying changes nothing).
   for (const b of boards) {
     if (!b.own || !b.sourceLabel) continue;
     const src = sourceMove(steps, b.stepId);
     const from = src && boards.find((x) => x.stepId === src.id);
     if (!from) continue;
-    // Same cars, same people in each, same gear (when both carry gear): copying again changes nothing.
     const shape = (x: Board, withGear: boolean) =>
       x.cars
         .map((c) =>
@@ -499,26 +529,27 @@ export async function loadEvent(id: string) {
         .join(";");
     const withGear = b.gear && from.gear;
     b.sameAsSource = shape(b, withGear) === shape(from, withGear);
-    const peopleIn = (x: Board) => new Set(x.cars.flatMap((c) => [c.driver?.personId, ...c.passengers.map((p) => p.personId)]).filter(Boolean) as string[]);
-    const there = peopleIn(from);
-    const back = peopleIn(b);
-    const going = new Set(attending.map((a) => a.person.id));
-    for (const pid of there) {
-      if (!going.has(pid) || back.has(pid)) continue;
-      if (b.moveType === "band" && isDirect(pid)) continue;
+  }
+
+  // What matters: everyone gets to the concert, everyone gets home, the needed gear is there.
+  // Each card warns about what it leaves undone.
+  const names = (xs: { name: string }[]) => xs.map((x) => x.name).join(", ");
+  const lastToVenue = [...boards].reverse().find((b) => {
+    const st = timeline.steps.find((x) => x.id === b.stepId);
+    return b.gear && b.directSide === "there" && st?.moveTo === "venue";
+  });
+  for (const b of boards) {
+    // Not in a car, not going straight to / from the venue, no way of their own chosen.
+    const stranded = b.poolPeople.filter((p) => !p.direct && !p.mode);
+    if (stranded.length) {
       b.warnings.push(
-        b.moveType === "disperse" ? `${nameOf(pid)} autóval jött (${from.label}), de haza nem viszi senki.` : `${nameOf(pid)} ment oda (${from.label}), de innen nincs autóban.`,
+        b.directSide === "there"
+          ? `Nem jut el a koncertre: ${names(stranded)}${b.moveType === "gather" ? " (még nincs eldöntve, hogyan jön)" : ""}.`
+          : `Nem jut haza: ${names(stranded)}${b.moveType === "disperse" ? " (még nincs eldöntve, hogyan megy)" : ""}.`,
       );
     }
-    const carsIn = (x: Board) => new Map(x.cars.filter((c) => c.carId).map((c) => [c.carId!, c.name]));
-    const carsThere = carsIn(from);
-    const carsBack = carsIn(b);
-    for (const [cid, name] of carsThere) if (!carsBack.has(cid)) b.warnings.push(`${name} odament (${from.label}), de nem jön el onnan.`);
-    for (const [cid, name] of carsBack) if (!carsThere.has(cid)) b.warnings.push(`${name} nem volt ott (${from.label}), mégis innen indul.`);
-    if (b.gear && from.gear) {
-      const gearBack = new Set(b.cars.flatMap((c) => c.bundles.map((x) => x.bundleId)));
-      for (const c of from.cars) for (const x of c.bundles) if (!gearBack.has(x.bundleId)) b.warnings.push(`${x.name} odament (${c.name}), de nem jön vissza.`);
-    }
+    // The last trip to the venue takes what's still missing there (only with a gear list).
+    if (b === lastToVenue && needed.size && b.poolBundles.length) b.warnings.push(`Nem ér oda a koncertre: ${names(b.poolBundles)}.`);
   }
 
   const gatherStep = active.find((s) => s.moveType === "gather") ?? null;

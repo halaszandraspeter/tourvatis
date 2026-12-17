@@ -284,6 +284,42 @@ function OpForm({ fields, children, className }: { fields: Record<string, string
   );
 }
 
+/**
+ * On / off: this move follows the opposite one (e.g. Hazaindulás = Gyülekezés backwards).
+ * On by default; any change on the card turns it off, switching it on copies the other one again.
+ */
+function MirrorSwitch({ board, own }: { board: Board; own: boolean }) {
+  const run = useContext(RunContext);
+  // Flips at once; the server's answer settles it.
+  const [want, setWant] = useState<{ was: boolean; on: boolean } | null>(null);
+  const on = want && want.was === own ? want.on : !own;
+  const flip = () => {
+    setWant({ was: own, on: !on });
+    run?.({ op: "mirror", stepId: board.stepId, on: on ? "0" : "1" });
+  };
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={flip}
+      data-testid="mirror-switch"
+      className="flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm"
+    >
+      <span className={cn("relative h-6 w-10 shrink-0 rounded-full transition-colors", on ? "bg-primary" : "bg-muted-foreground/30")} aria-hidden>
+        <span className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow transition-[left]", on ? "left-[1.125rem]" : "left-0.5")} />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="font-medium">„{board.sourceLabel}” visszafelé</span>
+        <span className="text-xs text-muted-foreground">{on ? "Követi a változásait. Ha itt módosítasz, kikapcsol." : "Saját beosztás. Bekapcsolva újra lemásolja."}</span>
+      </span>
+    </button>
+  );
+}
+
+/** What "direct" is on a move before / after the concert. */
+const DIRECT_LABEL = { there: "Egyenesen a helyszínre", back: "A helyszínről egyenesen haza" } as const;
+
 /** Ways to get there on your own (no "car without a plate": that's a registered car or nothing). */
 const OWN_WAYS: TravelMode[] = ["WALK", "BICYCLE", "TRANSIT"];
 
@@ -327,6 +363,12 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
             )}
           </span>
           {mode && !person.time && person.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{person.note}</span>}
+          {board.moveType !== "band" && person.origin && (
+            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" data-testid="origin">
+              <MapPin className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{person.origin}</span>
+            </span>
+          )}
         </span>
       </div>
       <DialogFrame dialog={dialog} title={title} testId="setup-sheet">
@@ -385,6 +427,22 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
                 </li>
               );
             })}
+          <li className="px-3 pt-2 pb-0.5 text-xs font-medium text-muted-foreground uppercase">{board.directSide === "there" ? "Nem a gyülekezőre" : "Nem a többiekkel"}</li>
+          <li>
+            <button
+              type="button"
+              data-choice="direct"
+              aria-pressed={Boolean(person.direct)}
+              className={cn(row, person.direct && "bg-primary/10 font-medium text-primary")}
+              onClick={() => pick({ op: "setDirect", stepId, personId: person.personId, on: person.direct ? "0" : "1" })}
+            >
+              {board.directSide === "there" ? <MapPin className="size-5 shrink-0" aria-hidden /> : <House className="size-5 shrink-0" aria-hidden />}
+              <span className="flex flex-col">
+                {DIRECT_LABEL[board.directSide]}
+                {person.direct && <span className="text-xs font-normal text-muted-foreground">Koppints, ha mégis a többiekkel {board.directSide === "there" ? "megy" : "jön"}.</span>}
+              </span>
+            </button>
+          </li>
           {mode && (
             <li>
               <button type="button" data-choice="none" className={cn(row, "text-muted-foreground")} onClick={() => pick({ op: "setMode", stepId, personId: person.personId, mode: "" })}>
@@ -393,6 +451,13 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
             </li>
           )}
         </ul>
+        {/* Gyülekezés / Hazaindulás: where they start from / go home to, on this event. */}
+        {board.moveType !== "band" && (
+          <div className="border-t">
+            <p className="px-5 pt-3 text-xs font-medium text-muted-foreground uppercase">{board.moveType === "gather" ? "Honnan indul" : "Hova megy haza"}</p>
+            <OriginChoices stepId={stepId} person={person} onDone={close} />
+          </div>
+        )}
       </DialogFrame>
     </>
   );
@@ -552,26 +617,145 @@ function GearLine({ b, sub, warn }: { b: BoardBundle; sub?: string | null; warn?
   );
 }
 
+/** An address from Google's suggestions (or typed, without Google): "Vissza" / "Mentés". */
+function AddressForm({
+  id,
+  defaultAddress,
+  onSave,
+  onBack,
+}: {
+  id: string;
+  defaultAddress?: string | null;
+  onSave: (v: { address: string; lat: string; lng: string }) => void;
+  onBack: () => void;
+}) {
+  const google = useContext(GoogleContext);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      className="flex flex-col gap-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const address = String(f.get("addrAddress") ?? "").trim();
+        const lat = String(f.get("addrLat") ?? "");
+        const lng = String(f.get("addrLng") ?? "");
+        if (!address) return setErr("Adj meg egy címet.");
+        if (google && (!lat || !lng)) return setErr("Válaszd ki a címet a javaslatok közül.");
+        onSave({ address, lat, lng });
+      }}
+    >
+      <AddressInput id={id} prefix="addr" googleEnabled={google} defaultAddress={defaultAddress} placeholder="Cím" />
+      {err && <p className="text-sm text-destructive">{err}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="lg" onClick={onBack}>
+          Vissza
+        </Button>
+        <Button type="submit" size="lg" data-testid="address-ok">
+          Mentés
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** What the event address of someone reads like: their home, or this event's own address. */
+const originLabel = (p: { origin?: string | null }) => p.origin ?? "Otthon";
+
+/**
+ * The choices for where someone starts from (Gyülekezés) / goes home to (Hazaindulás) on this
+ * event: their home address, or another one for this event only.
+ */
+function OriginChoices({ stepId, person, onDone, seatId }: { stepId: string; person: Person; onDone: () => void; seatId?: string }) {
+  const run = useContext(RunContext);
+  const [editing, setEditing] = useState(false);
+  const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
+  const save = (fields: Record<string, string>) => {
+    run?.({ op: "setOrigin", stepId, personId: person.personId, ...(seatId ? { seatId } : {}), ...fields });
+    setEditing(false);
+    onDone();
+  };
+  if (editing)
+    return <AddressForm id={`origin-${stepId}-${person.personId}`} defaultAddress={person.origin} onSave={save} onBack={() => setEditing(false)} />;
+  return (
+    <ul className="p-2" data-testid="origin-choices">
+      <li>
+        <button type="button" data-choice="home" className={cn(row, !person.origin && "bg-primary/10 font-medium text-primary")} onClick={() => (person.origin ? save({ address: "" }) : onDone())}>
+          <House className="size-5 shrink-0" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            Otthon
+            <span className="truncate text-xs font-normal text-muted-foreground">{person.home ?? "nincs lakcím megadva"}</span>
+          </span>
+        </button>
+      </li>
+      <li>
+        <button type="button" data-choice="custom" className={cn(row, person.origin && "bg-primary/10 font-medium text-primary")} onClick={() => setEditing(true)}>
+          <MapPin className="size-5 shrink-0" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            {person.origin ? "Másik cím ezen az eseményen" : "Másik cím…"}
+            {person.origin && <span className="truncate text-xs font-normal text-muted-foreground">{person.origin}</span>}
+          </span>
+        </button>
+      </li>
+    </ul>
+  );
+}
+
+/** A driver's address on the way there / home: a chip like a passenger's, tap to change. */
+function OriginChip({ stepId, person, moveType }: { stepId: string; person: Person; moveType: Board["moveType"] }) {
+  const dialog = useDialog();
+  const question = moveType === "gather" ? "honnan indul?" : "hova megy haza?";
+  return (
+    <>
+      <button
+        type="button"
+        onClick={dialog.open}
+        className="inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/70 px-2 text-xs font-medium hover:bg-muted"
+        aria-label={`${person.name}: ${question} (${originLabel(person)})`}
+        data-testid="origin-chip"
+      >
+        {person.origin ? <MapPin className="size-3.5 shrink-0" aria-hidden /> : <House className="size-3.5 shrink-0" aria-hidden />}
+        <span className="truncate">{originLabel(person)}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+      <DialogFrame dialog={dialog} title={`${person.name}: ${question}`} testId="origin-sheet">
+        <OriginChoices stepId={stepId} person={person} onDone={dialog.close} />
+      </DialogFrame>
+    </>
+  );
+}
+
 /**
  * Where a rider gets in (or out): at home, at the driver's, or at another address. A chip that
  * opens a popup; "Másik cím" takes an address from Google's suggestions.
  */
-function StopButton({ seat, moveType }: { seat: BoardSeat; moveType: Board["moveType"] }) {
+function StopButton({ seat, moveType, stepId }: { seat: BoardSeat; moveType: Board["moveType"]; stepId: string }) {
   const run = useContext(RunContext);
-  const google = useContext(GoogleContext);
   const dialog = useDialog();
   const [custom, setCustom] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const stops = stopLabel[moveType] as Record<string, string>;
   const ICONS: Record<string, typeof House> = { home: House, none: SteeringWheel, enroute: MapPin };
-  const Icon = seat.stopAddress ? MapPin : (ICONS[seat.stop] ?? MapPin);
-  const label = seat.stopAddress ?? stops[seat.stop] ?? seat.stop;
+  // Gyülekezés / Hazaindulás: "Otthon" is their home, "Másik cím" this event's address for them
+  // (the same one they start from / go home to on their own); a trip: a stop on the way.
+  const homeMove = moveType !== "band";
+  const atOrigin = homeMove && seat.stop === "home" && Boolean(seat.origin) && !seat.stopAddress;
+  const otherAddress = seat.stopAddress ?? (atOrigin ? seat.origin! : null);
+  const Icon = otherAddress ? MapPin : (ICONS[seat.stop] ?? MapPin);
+  const label = otherAddress ?? stops[seat.stop] ?? seat.stop;
   // Getting there: where they get in; going home: where they get out.
   const question = moveType === "gather" ? "hol száll be?" : moveType === "disperse" ? "hol száll ki?" : "hol száll be / ki?";
   const row = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted";
+  const done = () => {
+    setCustom(false);
+    dialog.close();
+  };
   const set = (fields: Record<string, string>) => {
     run?.({ op: "setStop", seatId: seat.seatId, ...fields });
-    dialog.close();
+    done();
+  };
+  const setOrigin = (address: string, lat = "", lng = "") => {
+    run?.({ op: "setOrigin", stepId, personId: seat.personId, seatId: seat.seatId, address, lat, lng });
+    done();
   };
   return (
     <>
@@ -579,7 +763,6 @@ function StopButton({ seat, moveType }: { seat: BoardSeat; moveType: Board["move
         type="button"
         onClick={() => {
           setCustom(false);
-          setErr(null);
           dialog.open();
         }}
         className="inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/70 px-2 text-xs font-medium hover:bg-muted"
@@ -595,50 +778,39 @@ function StopButton({ seat, moveType }: { seat: BoardSeat; moveType: Board["move
           <ul className="p-2">
             {Object.entries(stops).map(([k, l]) => {
               const KIcon = ICONS[k] ?? MapPin;
-              const on = seat.stop === k && !seat.stopAddress;
+              const on = seat.stop === k && !otherAddress;
               return (
                 <li key={k}>
-                  <button type="button" data-choice={k} className={cn(row, on && "bg-primary/10 font-medium text-primary")} onClick={() => (on ? dialog.close() : set({ stop: k }))}>
+                  <button
+                    type="button"
+                    data-choice={k}
+                    className={cn(row, on && "bg-primary/10 font-medium text-primary")}
+                    onClick={() => (on ? dialog.close() : homeMove && k === "home" ? setOrigin("") : set({ stop: k }))}
+                  >
                     <KIcon className="size-5 shrink-0" aria-hidden /> {l}
                   </button>
                 </li>
               );
             })}
             <li>
-              <button type="button" data-choice="custom" className={cn(row, seat.stopAddress && "bg-primary/10 font-medium text-primary")} onClick={() => setCustom(true)}>
+              <button type="button" data-choice="custom" className={cn(row, otherAddress && "bg-primary/10 font-medium text-primary")} onClick={() => setCustom(true)}>
                 <MapPin className="size-5 shrink-0" aria-hidden />
                 <span className="flex min-w-0 flex-col">
                   Másik cím
-                  {seat.stopAddress && <span className="truncate text-xs font-normal text-muted-foreground">{seat.stopAddress}</span>}
+                  {otherAddress && <span className="truncate text-xs font-normal text-muted-foreground">{otherAddress}</span>}
                 </span>
               </button>
             </li>
           </ul>
         ) : (
-          <form
-            className="flex flex-col gap-3 p-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              const address = String(f.get("stopAddress") ?? "").trim();
-              const lat = String(f.get("stopLat") ?? "");
-              const lng = String(f.get("stopLng") ?? "");
-              if (!address) return setErr("Adj meg egy címet.");
-              if (google && (!lat || !lng)) return setErr("Válaszd ki a címet a javaslatok közül.");
-              set({ stop: moveType === "band" ? "enroute" : "home", stopAddress: address, stopLat: lat, stopLng: lng });
-            }}
-          >
-            <AddressInput id={`stop-${seat.seatId}`} prefix="stop" googleEnabled={google} defaultAddress={seat.stopAddress} placeholder="Cím" />
-            {err && <p className="text-sm text-destructive">{err}</p>}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="lg" onClick={() => setCustom(false)}>
-                Vissza
-              </Button>
-              <Button type="submit" size="lg" data-testid="stop-address-ok">
-                Mentés
-              </Button>
-            </div>
-          </form>
+          <AddressForm
+            id={`stop-${seat.seatId}`}
+            defaultAddress={otherAddress}
+            onBack={() => setCustom(false)}
+            onSave={({ address, lat, lng }) =>
+              homeMove ? setOrigin(address, lat, lng) : set({ stop: "enroute", stopAddress: address, stopLat: lat, stopLng: lng })
+            }
+          />
         )}
       </DialogFrame>
     </>
@@ -786,6 +958,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                           <SteeringWheel className="size-3.5" aria-hidden /> Sofőr
                         </span>
                         {board.moveType === "gather" && car.direct && <span className="text-xs text-muted-foreground">Egyenesen a helyszínre</span>}
+                        {board.moveType !== "band" && !pid.startsWith("tmp-") && <OriginChip stepId={board.stepId} person={person} moveType={board.moveType} />}
                       </div>
                     </div>
                     {remove}
@@ -810,7 +983,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                         {p.rodeBand ? (
                           <span className="text-xs text-muted-foreground">{p.stop === "enroute" ? stops.enroute : stops.none}</span>
                         ) : (
-                          <StopButton seat={p} moveType={board.moveType} />
+                          <StopButton seat={p} moveType={board.moveType} stepId={board.stepId} />
                         )}
                       </div>
                     )}
@@ -1143,9 +1316,12 @@ export function MoveBoard({
 
   // People being dragged into a car for now are shown there, not here.
   const dragged = new Set(Object.values(drag?.lists ?? {}).flat());
-  const pool = board.poolPeople.filter((p) => !dragged.has(p.personId));
+  const inPool = board.poolPeople.filter((p) => !dragged.has(p.personId));
+  // Straight to the venue / home from it: their own box, not "not set up".
+  const direct = inPool.filter((p) => p.direct);
+  const pool = inPool.filter((p) => !p.direct);
   const unset = pool.filter((p) => !p.mode);
-  const done = !board.poolPeople.filter((p) => !p.mode).length && !board.poolBundles.length;
+  const done = !board.poolPeople.filter((p) => !p.mode && !p.direct).length && !board.poolBundles.length;
   return (
     <CandidatesContext.Provider value={candidates}>
     <GearMenuContext.Provider value={openGearMenu}>
@@ -1162,21 +1338,11 @@ export function MoveBoard({
       onDragCancel={onDragCancel}
     >
       <div ref={root} className="flex flex-col gap-2" data-testid="move-board" data-move={board.moveType} data-step-id={board.stepId}>
-      {board.sourceLabel && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {own ? `Saját beosztás („${board.sourceLabel}” alapján indult).` : `„${board.sourceLabel}” alapján, tükrözve – amíg itt nem módosítasz, követi a változásait.`}
-          {/* Only when they would change something. */}
-          {!board.sameAsSource && (
-            <OpForm fields={{ op: "copySource", stepId: board.stepId }}>
-              <Button type="submit" variant="outline" size="sm" data-testid="copy-source">Újra „{board.sourceLabel}” alapján</Button>
-            </OpForm>
-          )}
-          {!board.empty && (
-            <OpForm fields={{ op: "clearMove", stepId: board.stepId }}>
-              <Button type="submit" variant="outline" size="sm" data-testid="clear-move">Újrakezdés üresen</Button>
-            </OpForm>
-          )}
-        </div>
+      {board.sourceLabel && <MirrorSwitch board={board} own={own} />}
+      {!board.empty && (
+        <OpForm fields={{ op: "clearMove", stepId: board.stepId }} className="self-start">
+          <Button type="submit" variant="outline" size="sm" data-testid="clear-move">Újrakezdés üresen</Button>
+        </OpForm>
       )}
       {board.warnings.length > 0 && (
         <ul className="flex flex-col gap-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="move-warnings">
@@ -1220,6 +1386,23 @@ export function MoveBoard({
                 </div>
               );
             })}
+        {direct.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-xl border border-t-4 border-t-violet-500 bg-card p-3" data-testid="direct-box">
+            <div className="flex items-center gap-2 font-medium">
+              <span className="flex size-9 items-center justify-center rounded-md bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                {board.directSide === "there" ? <MapPin className="size-5" aria-hidden /> : <House className="size-5" aria-hidden />}
+              </span>
+              {DIRECT_LABEL[board.directSide]}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {direct.map((p) => (
+                <Chip key={p.personId} id={`person:${p.personId}`}>
+                  <PersonSetup board={board} person={p} />
+                </Chip>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <Drop id="pool:" className="rounded-xl border border-dashed p-3">

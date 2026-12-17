@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bandMoveMinutes, disperseStart, gatherDeadline, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, directOn, directSide, disperseStart, gatherDeadline, type PlanVehicle } from "./moves";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
 import { activeSteps, computeTimeline, type ComputedStep, type MovePlace } from "./timeline";
@@ -115,7 +115,14 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
   };
   /** Where a rider gets in / out: their seat's own address, else their home. */
   const stopPos = (x: { personId: string; stopLat: number | null; stopLng: number | null }) => coords(x.stopLat, x.stopLng) ?? homeOf(x.personId);
-  const isDirect = (personId: string | null) => Boolean(personId && byPerson.get(personId)?.ep.goesDirect);
+  /** straight to the venue / home from it, as it applies to move `s` */
+  const directFor = (s: Pick<ComputedStep, "id" | "moveType">) => {
+    const side = directSide(s, timeline);
+    return (personId: string | null) => {
+      const ep = personId ? byPerson.get(personId)?.ep : undefined;
+      return Boolean(ep && directOn(ep, side));
+    };
+  };
   const nameOf = (personId: string) => byPerson.get(personId)?.person.name ?? "?";
 
   const notes: string[] = [];
@@ -220,6 +227,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
       .filter((s) => s.moveType === "gather" || s.moveType === "disperse")
       .map(async (s) => {
         const gather = s.moveType === "gather";
+        const isDirect = directFor(s);
         const meetingPlace = placePos(s, gather ? s.moveTo : s.moveFrom, gather ? "to" : "from");
         const inCar = new Set<string>();
         await Promise.all(
@@ -258,14 +266,15 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
             .map(async ({ ep, person }) => {
               const home = coords(ep.originLat, ep.originLng) ?? coords(person.lat, person.lng);
               const mode = ep.travelMode ?? person.travelMode;
-              const place = ep.goesDirect ? venuePos : meetingPlace;
+              const direct = isDirect(person.id);
+              const place = direct ? venuePos : meetingPlace;
               let travelMin: number | null = null;
               let travelNote: string | null = null;
               if (!routingEnabled()) travelNote = "Nincs Google API kulcs.";
               else if (!home) travelNote = ep.originAddress ? "Az indulási címnek nincs koordinátája." : "Nincs lakcím koordinátával.";
-              else if (!place) travelNote = ep.goesDirect ? "A helyszínnek nincs koordinátája." : "A gyülekezőhelynek nincs koordinátája.";
+              else if (!place) travelNote = direct ? "A helyszínnek nincs koordinátája." : "A gyülekezőhelynek nincs koordinátája.";
               else if (gather) {
-                const by = gatherDeadline(s, timeline, ep.goesDirect, settings.arrivalBufferMin);
+                const by = gatherDeadline(s, timeline, direct, settings.arrivalBufferMin);
                 if (!by) travelNote = "Nincs időpont.";
                 else {
                   const r = await route({
@@ -280,7 +289,7 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
                   else if (!r.value) travelNote = "Nem található útvonal ezzel a közlekedési móddal.";
                 }
               } else {
-                const r = await route({ origin: place, destination: home, mode, departAt: disperseStart(s, timeline, ep.goesDirect) });
+                const r = await route({ origin: place, destination: home, mode, departAt: disperseStart(s, timeline, direct) });
                 travelMin = r.value?.minutes ?? null;
                 if (r.error) travelNote = `Útvonal hiba: ${r.error}`;
                 else if (!r.value)
