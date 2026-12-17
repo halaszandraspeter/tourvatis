@@ -34,6 +34,7 @@ export function DialogFrame({
         className={cn("sticky top-0 z-10 border-b bg-card", SHEET_BAR)}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
+        onTouchCancel={onTouchEnd}
         onTouchEnd={onTouchEnd}
         data-testid="sheet-bar"
       >

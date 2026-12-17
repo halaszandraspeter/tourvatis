@@ -89,10 +89,10 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
           id="ownerId"
           title="Kié ez a cucc?"
           testId="owner"
-          defaultValue={bundle?.ownerId ?? ""}
+          defaultValue={bundle?.ownerId ?? "kozos"}
           choices={[
             {
-              value: "",
+              value: "kozos",
               label: "Közös",
               sub: "mindenkié",
               icon: (

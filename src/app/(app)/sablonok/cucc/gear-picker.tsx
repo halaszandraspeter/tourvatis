@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle } from "lucide-react";
-import { Avatar } from "@/components/avatar";
-import { SizeBadge } from "@/components/size-badge";
+import { AlertTriangle, Check } from "lucide-react";
+import { GearPicture } from "@/components/gear-picture";
+import { cn } from "@/lib/utils";
 import type { BundleSize, GearKind } from "@/db/schema";
 import { buildContents, duplicateItems, type ContentRow } from "@/lib/gear-tree";
 import { GearFilters, useGearFilter, type FilterGear } from "@/components/gear-filters";
@@ -32,21 +32,39 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
   const coveredBy = (itemId: string) => (contents.byItem.get(itemId) ?? []).filter((c) => chosen.has(c)).map((c) => byId.get(c)?.name ?? "?");
 
   // Filtered-out rows stay in the form (hidden), so what was ticked is still saved.
-  const row = (g: PickerGear, sub: string | null) => (
-    <label
-      key={g.id}
-      hidden={!f.match(g)}
-      className="flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-checked:border-amber-400 has-checked:bg-amber-50 dark:has-checked:border-amber-700 dark:has-checked:bg-amber-950/40"
-    >
-      <input type="checkbox" name="bundleIds" value={g.id} checked={chosen.has(g.id)} onChange={() => toggle(g.id)} className="size-4 accent-amber-600" />
-      <Avatar kind={g.kind === "container" ? "container" : "bundle"} name={g.name} pictureId={g.pictureId} size="sm" />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{g.name}</span>
-        {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
-      </span>
-      <SizeBadge size={g.size} />
-    </label>
-  );
+  // Cards like the event's gear list; the whole card toggles. Chosen ones are fully there with a
+  // thin amber frame and a tick; the rest are a little muted.
+  const row = (g: PickerGear, sub: string | null) => {
+    const on = chosen.has(g.id);
+    return (
+      <label
+        key={g.id}
+        hidden={!f.match(g)}
+        data-gear={g.name}
+        data-chosen={on || undefined}
+        className={cn(
+          "relative flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border bg-card p-2 pr-10 shadow-sm transition-[opacity,filter,border-color] has-focus-visible:ring-2 has-focus-visible:ring-ring/50",
+          on ? "border-amber-500/70 bg-amber-500/5" : "opacity-60 saturate-50 hover:opacity-80",
+        )}
+      >
+        <input type="checkbox" name="bundleIds" value={g.id} checked={on} onChange={() => toggle(g.id)} className="sr-only" />
+        <GearPicture pictureId={g.pictureId} name={g.name} kind={g.kind} size={g.size} className="size-14" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-base font-medium">{g.name}</span>
+          {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
+        </span>
+        <span
+          className={cn(
+            "absolute top-2 right-2 flex size-6 items-center justify-center rounded-full border",
+            on ? "border-amber-500 bg-amber-500 text-white" : "border-muted-foreground/40",
+          )}
+          aria-hidden
+        >
+          {on && <Check className="size-4" />}
+        </span>
+      </label>
+    );
+  };
 
   if (!gear.length) return <p className="text-sm text-muted-foreground">Még nincs felvett cucc.</p>;
   const nShown = gear.filter(f.match).length;
@@ -72,7 +90,7 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
       {containers.some(f.match) && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Csomagok</div>
-          <div className="grid gap-1.5 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             {containers.map((c) => {
               const inside = (contents.byContainer.get(c.id) ?? []).flatMap((i) => byId.get(i)?.name ?? []);
               return row(c, inside.length ? inside.join(", ") : "üres")
@@ -83,7 +101,7 @@ export function GearPicker({ gear, rows, initial, people }: { gear: PickerGear[]
       {items.some(f.match) && (
         <div className="flex flex-col gap-1.5">
           <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Tárgyak</div>
-          <div className="grid gap-1.5 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             {items.map((it) => {
               const via = coveredBy(it.id);
               const homes = (contents.byItem.get(it.id) ?? []).flatMap((c) => byId.get(c)?.name ?? []);

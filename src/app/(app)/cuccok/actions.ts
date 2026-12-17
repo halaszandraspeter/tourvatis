@@ -21,8 +21,11 @@ const BundleForm = z.object({
   /** "practice_room" or "person:<uuid>" */
   home: z.string().regex(/^(practice_room|person:[0-9a-f-]{36})$/, "Válassz helyet"),
   kind: z.enum(gearKind.enumValues).catch("item"),
-  /** whose it is; empty = közös */
-  ownerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.uuid().nullable()).catch(null),
+  /** whose it is: a person's id, or "kozos" (the band's). Always chosen; empty is not accepted. */
+  ownerId: z
+    .string({ error: "Válaszd ki, kié a cucc" })
+    .refine((v) => v === "kozos" || z.uuid().safeParse(v).success, "Válaszd ki, kié a cucc")
+    .transform((v) => (v === "kozos" ? null : v)),
   size: z.enum(bundleSizes).nullable().catch(null),
   notes: optText,
 });

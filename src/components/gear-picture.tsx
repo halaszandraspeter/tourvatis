@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Briefcase, Package } from "lucide-react";
 import type { BundleSize, GearKind } from "@/db/schema";
 import { gearKindLabel } from "@/lib/labels";
@@ -15,6 +16,7 @@ export function GearPicture({
   size,
   big,
   showKind,
+  owner,
   className,
 }: {
   pictureId: string | null;
@@ -25,6 +27,8 @@ export function GearPicture({
   big?: boolean;
   /** show "Csomag" / "Tárgy" on the picture */
   showKind?: boolean;
+  /** with showKind: whose it is, in front of the type (a person's picture, or the "közös" mark) */
+  owner?: ReactNode;
   className?: string;
 }) {
   const Icon = kind === "container" ? Briefcase : Package;
@@ -44,7 +48,10 @@ export function GearPicture({
       {/* Corner labels have square outer corners: the picture's own clip rounds them, so their
           edges meet the picture's edge exactly. */}
       {showKind && (
-        <span className="absolute top-0 left-0 rounded-br-xl bg-black/75 px-5 py-2.5 text-xl font-semibold text-white">{gearKindLabel[kind]}</span>
+        <span className={cn("absolute top-0 left-0 flex items-center gap-2.5 rounded-br-xl bg-black/75 py-2.5 pr-5 text-xl font-semibold text-white", owner ? "pl-2.5" : "pl-5")} data-testid="kind-label">
+          {owner}
+          {gearKindLabel[kind]}
+        </span>
       )}
       {size && <SizeBadge size={size} big={big} corner />}
       {/* The frame is drawn on top of everything, so it also covers the anti-aliased edge. */}

@@ -5,7 +5,7 @@ import type { PickGroup } from "@/components/pick-dialog";
 import { gearKindLabel } from "@/lib/labels";
 import { Modal } from "@/components/modal";
 import { GearPicture, bySizeThenName } from "@/components/gear-picture";
-import { Car, Home, MoveRight, Pencil, Warehouse } from "lucide-react";
+import { Car, Home, MoveRight, Pencil, Users, Warehouse } from "lucide-react";
 import { db, schema } from "@/db";
 import { ActionForm, Field, NativeSelect } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
@@ -39,11 +39,12 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
       .orderBy(desc(schema.bundleMove.at))
       .limit(30),
     db.select({ id: schema.car.id, plate: schema.car.plate }).from(schema.car).orderBy(asc(schema.car.plate)),
-    db.select({ id: schema.person.id, name: schema.person.name }).from(schema.person).orderBy(asc(schema.person.name)),
+    db.select({ id: schema.person.id, name: schema.person.name, pictureId: schema.person.pictureId }).from(schema.person).orderBy(asc(schema.person.name)),
     currentLocations([id]),
     locationNamer(),
   ]);
   if (!bundle) notFound();
+  const owner = bundle.ownerId ? people.find((p) => p.id === bundle.ownerId) : undefined;
   const now = new Date();
   const byId = new Map(all.map((b) => [b.id, b]));
   const ref = (bid: string, sub?: string | null): GearRef => {
@@ -87,7 +88,30 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
         </Modal>
       </PageHeader>
       <div className="-mt-2 mb-4 flex flex-col gap-2">
-        <GearPicture big showKind pictureId={bundle.pictureId} name={bundle.name} kind={bundle.kind} size={bundle.size} />
+        <GearPicture
+          big
+          showKind
+          pictureId={bundle.pictureId}
+          name={bundle.name}
+          kind={bundle.kind}
+          size={bundle.size}
+          owner={
+            owner ? (
+              <span title={`${owner.name} cucca`} aria-label={`${owner.name} cucca`} data-testid="owner-mark">
+                <Avatar name={owner.name} seed={owner.id} pictureId={owner.pictureId} size="md" />
+              </span>
+            ) : (
+              <span
+                className="flex size-9 items-center justify-center rounded-full border-2 border-amber-400/70 bg-amber-500/25 text-amber-200"
+                title="Közös"
+                aria-label="Közös"
+                data-testid="owner-mark"
+              >
+                <Users className="size-5" aria-hidden />
+              </span>
+            )
+          }
+        />
         {bundle.notes && <p className="text-sm text-foreground/80">{bundle.notes}</p>}
       </div>
 

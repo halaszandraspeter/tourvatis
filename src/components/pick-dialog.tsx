@@ -72,7 +72,7 @@ export function PickDialog({
         }}
         className={DIALOG_CLASS}
       >
-        <div className={cn("border-b", SHEET_BAR)} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} data-testid="sheet-bar">
+        <div className={cn("border-b", SHEET_BAR)} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} data-testid="sheet-bar">
           <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-muted-foreground/40 sm:hidden" aria-hidden />
           <div className="flex items-center justify-between px-4 py-3">
             <h2 className="font-semibold">{title}</h2>

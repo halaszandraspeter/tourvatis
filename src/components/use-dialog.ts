@@ -152,14 +152,23 @@ export function useDialog() {
 
   // Swipe down on the handle / title bar to close (that bar has touch-action: none, so the
   // browser doesn't scroll or refresh the page underneath).
+  // The sheet follows the finger 1:1: its transform transition is off while dragging (with it on,
+  // every move started a new 150 ms animation and the sheet trailed behind), and one frame is
+  // drawn per screen refresh however many touch events arrive.
   const startY = useRef<number | null>(null);
+  const frame = useRef<number | null>(null);
   const onTouchStart = useCallback((e: React.TouchEvent<HTMLElement>) => {
     startY.current = e.touches[0].clientY;
+    if (ref.current) ref.current.style.transition = "none";
   }, []);
   const onTouchMove = useCallback((e: React.TouchEvent<HTMLElement>) => {
     if (startY.current == null || !ref.current) return;
     const dy = e.touches[0].clientY - startY.current;
-    ref.current.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
+    if (frame.current != null) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      if (ref.current) ref.current.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
+    });
   }, []);
   const onTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
@@ -167,8 +176,12 @@ export function useDialog() {
       if (startY.current == null || !d) return;
       const dy = e.changedTouches[0].clientY - startY.current;
       startY.current = null;
+      if (frame.current != null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      // Back on: letting go snaps the sheet back smoothly (or it closes).
+      d.style.transition = "";
       d.style.transform = "";
-      if (dy > 70) close();
+      if (dy > 70 && e.type !== "touchcancel") close();
     },
     [close],
   );
