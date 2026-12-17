@@ -297,7 +297,7 @@ function PersonSetup({ stepId, person }: { stepId: string; person: PoolPerson })
   return (
     <>
       <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${person.name}: hogyan jön?`} data-testid="setup-person">
-        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} size="card" />
+        <Avatar name={person.name} seed={person.personId} pictureId={person.pictureId} color={person.color} size="card" />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-1.5">
             <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
@@ -717,7 +717,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
               if (i === 0)
                 return (
                   <PersonRow key={pid} personId={pid} className={cn(a.soft, a.border)}>
-                    <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="card" />
+                    <Avatar name={person.name} seed={pid} pictureId={person.pictureId} color={person.color} size="card" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1" data-testid="driver">
                       <div className="flex items-center gap-1.5">
                         <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
@@ -740,7 +740,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
               const p = car.passengers.find((x) => x.personId === pid);
               return (
                 <PersonRow key={pid} personId={pid}>
-                  <Avatar name={person.name} seed={pid} pictureId={person.pictureId} size="card" />
+                  <Avatar name={person.name} seed={pid} pictureId={person.pictureId} color={person.color} size="card" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-center gap-1.5">
                       <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
@@ -780,7 +780,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
               items: board.poolPeople.map((p) => ({
                 id: p.personId,
                 label: p.name,
-                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />,
+                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} color={p.color} size="xs" />,
               })),
             },
             {
@@ -789,7 +789,7 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                 id: p.personId,
                 label: p.name,
                 sub: p.crew ? "stáb/vendég" : null,
-                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="xs" />,
+                avatar: <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} color={p.color} size="xs" />,
               })),
             },
           ]}
@@ -1053,7 +1053,7 @@ export function MoveBoard({
         >
           <GripVertical className="size-4 text-muted-foreground" />
           {person ? (
-            <Avatar name={name} seed={id} pictureId={person.pictureId} size="card" />
+            <Avatar name={name} seed={id} pictureId={person.pictureId} color={person.color} size="card" />
           ) : (
             <GearPicture pictureId={bundle?.pictureId ?? null} name={name} kind={bundle?.container ? "container" : "item"} size={bundle?.size ?? null} className="size-12 rounded-md" />
           )}
@@ -1190,7 +1190,7 @@ export function MoveBoard({
           {board.moveType === "band" &&
             pool.map((p) => (
               <Chip key={p.personId} id={`person:${p.personId}`}>
-                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} size="card" />
+                <Avatar name={p.name} seed={p.personId} pictureId={p.pictureId} color={p.color} size="card" />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate font-medium">{p.name}</span>
                   {p.note && <span className="truncate text-xs text-amber-800 dark:text-amber-400">{p.note}</span>}

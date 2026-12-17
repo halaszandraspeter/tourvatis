@@ -20,7 +20,7 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
       .where(and(eq(schema.person.role, "member"), eq(schema.person.active, true)))
       .orderBy(asc(schema.person.name)),
     db
-      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId })
+      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId, color: schema.person.color })
       .from(schema.person)
       .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
@@ -67,12 +67,12 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
           </ConfirmOnSubmit>
         )}
       </fieldset>
-      <Field label="Név" htmlFor="name">
+      <Field label="Név" htmlFor="name" required>
         <Input id="name" name="name" defaultValue={bundle?.name} required placeholder={kind === "container" ? "pl. Dob hardver tok" : "pl. Lábgép"} />
       </Field>
       <PictureInput pictureId={bundle?.pictureId} kind={kind} />
       <Field
-        label="Méret (opcionális)"
+        label="Méret"
         htmlFor="size"
         hint="Ebből becsüljük, elfér-e a cucc az autóban. Egy csomagnál csak a csomag mérete számít, a benne lévőké nem."
       >
@@ -105,7 +105,7 @@ export async function BundleForm({ bundle, kind: initialKind, contentCount = 0 }
               value: p.id,
               label: p.name,
               sub: p.role === "crew" ? "stáb / vendég" : null,
-              icon: <Avatar name={p.name} seed={p.id} pictureId={p.pictureId} size="md" />,
+              icon: <Avatar name={p.name} seed={p.id} pictureId={p.pictureId} color={p.color} size="md" />,
             })),
           ]}
         />

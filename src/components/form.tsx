@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
@@ -11,7 +11,49 @@ import { cn } from "@/lib/utils";
 export type ActionResult = { error?: string; ok?: boolean } | undefined;
 export type FormAction = (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
 
-/** A form bound to a Server Action that returns `{ error }` or redirects on success. */
+/**
+ * Whether a form can be saved: every required / constrained field is valid (fields inside a closed
+ * popup don't count: those are drafts of the popup), and no part is marked as not ready yet —
+ * a disabled fieldset (e.g. the event form before a venue is chosen), an empty date + time
+ * (`data-datetime-empty`) or anything a component marks with `data-invalid`.
+ */
+export function formReady(f: HTMLFormElement) {
+  if (f.querySelector("fieldset:disabled, [data-datetime-empty], [data-invalid]")) return false;
+  return [...f.elements].every((el) => {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return true;
+    if (el.closest("dialog:not([open])")) return true;
+    return el.checkValidity();
+  });
+}
+
+/** Follows a form's readiness as it is filled in (typing, picking, fields appearing / enabling). */
+function useFormReady(form: React.RefObject<HTMLFormElement | null>) {
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    const f = form.current;
+    if (!f) return;
+    const check = () => setReady(formReady(f));
+    check();
+    f.addEventListener("input", check);
+    f.addEventListener("change", check);
+    // A form in a popup: fields count once it is open (see formReady), so check again on first touch.
+    f.addEventListener("focusin", check);
+    const obs = new MutationObserver(check);
+    obs.observe(f, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "data-datetime-empty", "data-invalid", "required", "value"] });
+    return () => {
+      f.removeEventListener("input", check);
+      f.removeEventListener("change", check);
+      f.removeEventListener("focusin", check);
+      obs.disconnect();
+    };
+  }, [form]);
+  return ready;
+}
+
+/**
+ * A form bound to a Server Action that returns `{ error }` or redirects on success.
+ * Its save button stays muted until the form is complete (see formReady); Enter can't submit it early either.
+ */
 export function ActionForm({
   action,
   children,
@@ -31,12 +73,24 @@ export function ActionForm({
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const form = useRef<HTMLFormElement>(null);
+  const ready = useFormReady(form);
   // Tell a surrounding <Modal> that the save went through, so it can close.
   useEffect(() => {
     if (state?.ok) form.current?.dispatchEvent(new CustomEvent("action-ok", { bubbles: true }));
   }, [state]);
   return (
-    <form ref={form} action={formAction} className={cn("flex flex-col gap-4", className)}>
+    <form
+      ref={form}
+      action={formAction}
+      onSubmit={(e) => {
+        // Enter in a field (or a stale button state): stop, and let the browser point at what's missing.
+        if (!formReady(e.currentTarget)) {
+          e.preventDefault();
+          e.currentTarget.reportValidity();
+        }
+      }}
+      className={cn("flex flex-col gap-4", className)}
+    >
       {children}
       {state?.error && (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -48,11 +102,11 @@ export function ActionForm({
       {footer ? (
         <div className="flex items-center justify-between gap-2 border-t pt-4">
           {footer}
-          <SubmitButton>{submitLabel}</SubmitButton>
+          <SubmitButton disabled={!ready}>{submitLabel}</SubmitButton>
         </div>
       ) : (
         <div className="flex justify-end">
-          <SubmitButton>{submitLabel}</SubmitButton>
+          <SubmitButton disabled={!ready}>{submitLabel}</SubmitButton>
         </div>
       )}
     </form>
@@ -89,8 +143,11 @@ export function SubmitButton({
   variant,
   className,
   label,
+  disabled,
 }: {
   children: ReactNode;
+  /** e.g. until the form is complete */
+  disabled?: boolean;
   variant?: "default" | "destructive" | "outline";
   className?: string;
   /** accessible name, for a button that shows only an icon on some screens */
@@ -98,9 +155,18 @@ export function SubmitButton({
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" variant={variant} disabled={pending} className={cn("self-start min-w-28", className)} aria-label={label} title={label}>
+    <Button type="submit" size="lg" variant={variant} disabled={pending || disabled} className={cn("self-start min-w-28", className)} aria-label={label} title={label}>
       {pending ? "…" : children}
     </Button>
+  );
+}
+
+/** Red star after a mandatory field's label (everything without one is optional). */
+export function RequiredMark() {
+  return (
+    <span className="text-red-500" aria-hidden title="Kötelező">
+      *
+    </span>
   );
 }
 
@@ -108,16 +174,23 @@ export function Field({
   label,
   htmlFor,
   hint,
+  required,
   children,
 }: {
   label: string;
   htmlFor: string;
   hint?: ReactNode;
+  /** mandatory: a red star after the label */
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={htmlFor}>{label}</Label>
+      <Label htmlFor={htmlFor}>
+        {label}
+        {required && <RequiredMark />}
+        {required && <span className="sr-only">(kötelező)</span>}
+      </Label>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>

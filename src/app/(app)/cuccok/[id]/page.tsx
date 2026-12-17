@@ -39,7 +39,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
       .orderBy(desc(schema.bundleMove.at))
       .limit(30),
     db.select({ id: schema.car.id, plate: schema.car.plate }).from(schema.car).orderBy(asc(schema.car.plate)),
-    db.select({ id: schema.person.id, name: schema.person.name, pictureId: schema.person.pictureId }).from(schema.person).orderBy(asc(schema.person.name)),
+    db.select({ id: schema.person.id, name: schema.person.name, pictureId: schema.person.pictureId, color: schema.person.color }).from(schema.person).orderBy(asc(schema.person.name)),
     currentLocations([id]),
     locationNamer(),
   ]);
@@ -98,7 +98,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
           owner={
             owner ? (
               <span title={`${owner.name} cucca`} aria-label={`${owner.name} cucca`} data-testid="owner-mark">
-                <Avatar name={owner.name} seed={owner.id} pictureId={owner.pictureId} size="md" />
+                <Avatar name={owner.name} seed={owner.id} pictureId={owner.pictureId} color={owner.color} size="md" />
               </span>
             ) : (
               <span

@@ -26,7 +26,7 @@ export function AttendeeList({
 }: {
   eventId: string;
   attendees: Attendee[];
-  others: Pick<Person, "id" | "name" | "role" | "pictureId">[];
+  others: Pick<Person, "id" | "name" | "role" | "pictureId" | "color">[];
   /** no longer shown */
   arrivalBufferMin?: number;
   meId: string;
@@ -52,7 +52,7 @@ export function AttendeeList({
                     <span data-testid="leave">{a.ep.attending ? (a.leaveAt ? formatTime(a.leaveAt) : "?") : "–"}</span>
                     {a.ep.attending && a.homeAt && <span className="text-xs text-muted-foreground" data-testid="home">{formatTime(a.homeAt)}</span>}
                   </span>
-                  <Avatar name={a.person.name} seed={a.person.id} pictureId={a.person.pictureId} size="sm" className={cn(!a.ep.attending && "opacity-50 grayscale")} />
+                  <Avatar name={a.person.name} seed={a.person.id} pictureId={a.person.pictureId} color={a.person.color} size="sm" className={cn(!a.ep.attending && "opacity-50 grayscale")} />
                   <span className={cn("min-w-0 flex-1", !a.ep.attending && "line-through")}>
                     {a.person.name}
                     {a.person.role === "crew" && <span className="ml-1 text-xs text-muted-foreground">({roleLabel.crew})</span>}

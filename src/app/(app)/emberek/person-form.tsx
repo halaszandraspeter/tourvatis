@@ -20,7 +20,7 @@ export function PersonForm({ person, footer}: { footer?: React.ReactNode; person
   return (
     <ActionForm action={savePerson} footer={footer}>
       {person && <input type="hidden" name="id" value={person.id} />}
-      <Field label="Név" htmlFor="name">
+      <Field label="Név" htmlFor="name" required>
         <Input id="name" name="name" defaultValue={person?.name} required />
       </Field>
       <PictureInput pictureId={person?.pictureId} round kind="person" placeholderText={person ? initials(person.name) : undefined} placeholderClass={person ? personPlaceholder(person) : undefined} />

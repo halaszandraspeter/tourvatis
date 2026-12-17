@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { asc, desc, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { ActionForm, Field, NativeSelect } from "@/components/form";
+import { ActionForm, Field, NativeSelect, RequiredMark } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { DateTime24 } from "@/components/datetime24";
@@ -33,25 +33,22 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
   return (
     <div className="max-w-xl">
       <PageHeader title="Új esemény" back="/esemenyek" />
-      {/* Létrehozás stays muted until there is a venue and a date and time. */}
+      {/* Létrehozás stays muted until there is a venue and a date and time (ActionForm checks). */}
       {(
-        <ActionForm
-          action={createEvent}
-          submitLabel="Létrehozás"
-          className="[&:has(fieldset:disabled,[data-datetime-empty])_button[type=submit]]:pointer-events-none [&:has(fieldset:disabled,[data-datetime-empty])_button[type=submit]]:opacity-40"
-        >
-          <label htmlFor="venueId" className="-mb-2 text-sm font-medium">
-            Helyszín
+        <ActionForm action={createEvent} submitLabel="Létrehozás">
+          <label htmlFor="venueId" className="-mb-2 flex items-center gap-2 text-sm font-medium">
+            Helyszín <RequiredMark />
+            <span className="sr-only">(kötelező)</span>
           </label>
           <VenuePicker
             venues={venues.map((v) => ({ id: v.id, name: v.name, sub: v.address ? shortAddress(v.address) : null }))}
             defaultValue={typeof venue === "string" && venues.some((v) => v.id === venue) ? venue : ""}
           >
-          <Field label="Koncert kezdete" htmlFor="showStart" hint="Ehhez igazodik az egész nap.">
+          <Field label="Koncert kezdete" htmlFor="showStart" required hint="Ehhez igazodik az egész nap.">
             <DateTime24 id="showStart" name="showStart" defaultValue={suggested} required />
           </Field>
           <Field
-            label="Menetrend sablon (opcionális)"
+            label="Menetrend sablon"
             htmlFor="templateId"
             hint={
               templates.length ? "Ebből számoljuk a nap lépéseit a koncert kezdetéhez képest." : (
@@ -72,7 +69,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
             />
           </Field>
           <Field
-            label="Cucc sablon (opcionális)"
+            label="Cucc sablon"
             htmlFor="gearTemplateId"
             hint={
               gearTemplates.length ? "Ezek a cuccok kellenek; a beosztásnál csak ezeket kéri. Később módosítható." : (
@@ -94,7 +91,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
           </Field>
           {recent.length > 0 && (
             <Field
-              label="Folytatás egy előző koncertről (opcionális)"
+              label="Folytatás egy előző koncertről"
               htmlFor="previousEventId"
               hint="Az előző helyszínről indulunk, az emberek, autók és cuccok onnan jönnek. Az előző esemény vége „tovább” lesz."
             >
@@ -106,7 +103,7 @@ export default async function NewEventPage({ searchParams }: PageProps<"/esemeny
               </NativeSelect>
             </Field>
           )}
-          <Field label="Név (opcionális)" htmlFor="title" hint="Alapból a helyszín neve.">
+          <Field label="Név" htmlFor="title" hint="Alapból a helyszín neve.">
             <Input id="title" name="title" placeholder="pl. Csendháborítás fesztivál" />
           </Field>
           </VenuePicker>

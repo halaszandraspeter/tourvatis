@@ -69,26 +69,12 @@ export function accent(seed: string, chosen?: string | null): Accent {
 }
 
 /**
- * Colours for all cars: their owner's chosen colour first, the rest get the next unused automatic colour in the
- * order the cars were added, so a band's few cars never share a colour by accident.
+ * Colours for all cars: always their owner's colour (the one chosen on the person's page, or the
+ * automatic one their picture shows), so a car and its owner look the same everywhere.
  */
-export function carColors(cars: { id: string; color: string | null; createdAt: Date }[]): Map<string, AccentKey> {
-  const out = new Map<string, AccentKey>();
-  const used = new Set<AccentKey>();
-  for (const c of cars) {
-    if (c.color && c.color in ACCENTS) {
-      out.set(c.id, c.color as AccentKey);
-      used.add(c.color as AccentKey);
-    }
-  }
-  const sorted = [...cars].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  let i = 0;
-  for (const c of sorted) {
-    if (out.has(c.id)) continue;
-    const free = AUTO.filter((k) => !used.has(k));
-    const key = free.length ? free[0] : AUTO[i++ % AUTO.length];
-    out.set(c.id, key);
-    used.add(key);
-  }
-  return out;
+export function carColors(cars: { id: string; ownerId: string; color: string | null }[]): Map<string, AccentKey> {
+  return new Map(cars.map((c) => [c.id, accentKey(c.ownerId, c.color)]));
 }
+
+/** A person's colour as their picture shows it (chosen, or automatic from their id). */
+export const personColor = (p: { id: string; color?: string | null }): AccentKey => accentKey(p.id, p.color);

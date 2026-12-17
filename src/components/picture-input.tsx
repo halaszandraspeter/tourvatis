@@ -66,7 +66,7 @@ async function render(img: Img, v: View, frame: number): Promise<string> {
  */
 export function PictureInput({
   pictureId,
-  label = "Kép (opcionális)",
+  label = "Kép",
   round,
   kind = "item",
   placeholderText,

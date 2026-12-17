@@ -10,7 +10,7 @@ export function VenueForm({ venue, footer}: { footer?: React.ReactNode; venue?: 
   return (
     <ActionForm action={saveVenue} footer={footer}>
       {venue && <input type="hidden" name="id" value={venue.id} />}
-      <Field label="Név" htmlFor="name">
+      <Field label="Név" htmlFor="name" required>
         <Input id="name" name="name" defaultValue={venue?.name} required placeholder="pl. Grizzly Music Pub" />
       </Field>
       <Field label="Cím" htmlFor="address">

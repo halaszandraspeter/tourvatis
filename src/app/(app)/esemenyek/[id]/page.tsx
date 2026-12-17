@@ -58,7 +58,7 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const [venues, people, me, log, allBundles, gearTemplates] = await Promise.all([
     db.select({ id: schema.venue.id, name: schema.venue.name }).from(schema.venue).orderBy(asc(schema.venue.name)),
     db
-      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId })
+      .select({ id: schema.person.id, name: schema.person.name, role: schema.person.role, pictureId: schema.person.pictureId, color: schema.person.color })
       .from(schema.person)
       .where(eq(schema.person.active, true))
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
@@ -91,10 +91,10 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
   const others = people.filter((p) => !attendeeIds.has(p.id));
   // Everyone active who is not coming yet: putting them into a car adds them to the event.
   const comingIds = new Set(attendees.filter((a) => a.ep.attending).map((a) => a.person.id));
-  const candidates = people.filter((p) => !comingIds.has(p.id)).map((p) => ({ personId: p.id, name: p.name, crew: p.role === "crew" }));
+  const candidates = people.filter((p) => !comingIds.has(p.id)).map((p) => ({ personId: p.id, name: p.name, pictureId: p.pictureId, color: p.color, crew: p.role === "crew" }));
 
   const label = (stepId: string) => timeline.steps.find((s) => s.id === stepId)?.label ?? "?";
-  const attendingPeople = attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId }));
+  const attendingPeople = attendees.filter((a) => a.ep.attending).map((a) => ({ personId: a.person.id, name: a.person.name, pictureId: a.person.pictureId, color: a.person.color }));
   // Who / what stays behind on a band trip: people not in a car, and needed gear not packed
   // (without a gear list on the first gear trip, "needed" would be everything, so skip it then).
   const firstGearStep = boards.find((b) => b.gear)?.stepId;

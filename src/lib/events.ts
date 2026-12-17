@@ -19,6 +19,8 @@ export type BoardSeat = {
   personId: string;
   name: string;
   pictureId?: string | null;
+  /** chosen colour (null: automatic) */
+  color?: string | null;
   stop: SeatStop;
   /** picked up / dropped here instead of at home */
   stopAddress?: string | null;
@@ -29,7 +31,7 @@ export type BoardSeat = {
   /** Band moves: already travelling with the band (sat in a car on an earlier band move). */
   rodeBand?: boolean;
 };
-export type BoardPerson = { personId: string; name: string; pictureId?: string | null };
+export type BoardPerson = { personId: string; name: string; pictureId?: string | null; /** chosen colour (null: automatic) */ color?: string | null };
 export type PoolPerson = BoardPerson & {
   note?: string | null;
   mode?: TravelMode | null;
@@ -175,7 +177,12 @@ export async function loadEvent(id: string) {
 
   const byPerson = new Map(attendeeRows.map((a) => [a.person.id, a]));
   const nameOf = (pid: string) => byPerson.get(pid)?.person.name ?? "?";
-  const personOf = (pid: string): BoardPerson => ({ personId: pid, name: nameOf(pid), pictureId: byPerson.get(pid)?.person.pictureId ?? null });
+  const personOf = (pid: string): BoardPerson => ({
+    personId: pid,
+    name: nameOf(pid),
+    pictureId: byPerson.get(pid)?.person.pictureId ?? null,
+    color: byPerson.get(pid)?.person.color ?? null,
+  });
   const addressOf = (pid: string) => {
     const a = byPerson.get(pid);
     return a ? (a.ep.originAddress ?? a.person.address) : null;
@@ -249,6 +256,7 @@ export async function loadEvent(id: string) {
           personId: s.personId,
           name: nameOf(s.personId),
           pictureId: byPerson.get(s.personId)?.person.pictureId ?? null,
+          color: byPerson.get(s.personId)?.person.color ?? null,
           stop: s.stop,
           stopAddress: s.stopAddress ?? null,
           at: schedule.stops.find((x) => x.personId === s.personId)?.at ?? null,
@@ -264,7 +272,7 @@ export async function loadEvent(id: string) {
         model: info?.car.model ?? null,
         seats: info?.car.seats ?? 5,
         trunkSlots: info?.car.trunkSlots ?? 0,
-        color: c.carId ? (colors.get(c.carId) ?? "slate") : c.driverId ? accentKey(c.driverId) : "slate",
+        color: c.carId ? (colors.get(c.carId) ?? "slate") : c.driverId ? accentKey(c.driverId, byPerson.get(c.driverId)?.person.color) : "slate",
         pictureId: info?.car.pictureId ?? null,
         driver: c.driverId ? personOf(c.driverId) : null,
         direct: schedule.direct,
