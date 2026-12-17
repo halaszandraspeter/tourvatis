@@ -9,6 +9,7 @@ import { GearPicture, bySizeThenName } from "@/components/gear-picture";
 import { groupSame } from "@/lib/gear-tree";
 import { Avatar } from "@/components/avatar";
 import type { BundleSize } from "@/db/schema";
+import { GearFilters, useGearFilter, type FilterGear } from "@/components/gear-filters";
 
 /** Gear shown as a card, like on the gear template picker (picture with size, what's inside). */
 export type PickGear = {
@@ -27,6 +28,8 @@ export type PickItem = {
   /** gear: whose it is (null: közös; undefined: not known) */
   ownerId?: string | null;
   ownerName?: string | null;
+  /** gear: what the filters go by (with `filters` on the dialog) */
+  filter?: FilterGear;
 };
 export type PickGroup = { title: string; items: PickItem[] };
 
@@ -41,6 +44,7 @@ export function PickDialog({
   onConfirm,
   testId,
   iconOnly = false,
+  filters,
 }: {
   label: string;
   title: string;
@@ -49,11 +53,20 @@ export function PickDialog({
   testId?: string;
   /** a square "+" (for a section's title row); label becomes its accessible name */
   iconOnly?: boolean;
+  /** gear: the usual cucc filters (where it lives, whose, name) over the items' `filter` */
+  filters?: { people: { id: string; name: string }[]; noTypes?: boolean };
 }) {
-  const { attach, open, close: closeDialog, onTouchStart, onTouchMove, onTouchEnd } = useDialog();
+  const { attach, open: openDialog, close: closeDialog, onTouchStart, onTouchMove, onTouchEnd } = useDialog();
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const shown = groups.filter((g) => g.items.length > 0);
-  if (!shown.length) return null;
+  const f = useGearFilter();
+  const all = groups.filter((g) => g.items.length > 0);
+  if (!all.length) return null;
+  const open = () => {
+    f.reset();
+    openDialog();
+  };
+  const filterGear = filters ? all.flatMap((g) => g.items.flatMap((it) => (it.filter ? [it.filter] : []))) : [];
+  const shown = filters ? all.map((g) => ({ ...g, items: g.items.filter((it) => !it.filter || f.match(it.filter)) })).filter((g) => g.items.length > 0) : all;
 
   const toggle = (id: string) =>
     setPicked((s) => {
@@ -102,7 +115,9 @@ export function PickDialog({
             </Button>
           </div>
         </div>
+        {filters && <GearFilters f={f} gear={filterGear} people={filters.people} noTypes={filters.noTypes} className="border-b px-3 pt-2 pb-3" />}
         <div data-scroll className="max-h-[60vh] overflow-y-auto overscroll-contain px-2 py-2 max-sm:max-h-[50dvh]">
+          {filters && !shown.length && <p className="px-3 py-6 text-center text-sm text-muted-foreground">Nincs ilyen cucc.</p>}
           {shown.map((g) => (
             <div key={g.title} className="mb-2">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground uppercase">{g.title}</div>

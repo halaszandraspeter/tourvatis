@@ -20,12 +20,15 @@ export function ContainerContents({
   containerName,
   contents,
   candidates,
+  people,
 }: {
   containerId: string;
   containerName: string;
   contents: GearRef[];
   /** items not in this container yet, split by whether they are loose or already in another one */
   candidates: PickGroup[];
+  /** names for the place / owner filters */
+  people: { id: string; name: string }[];
 }) {
   const [pending, start] = useTransition();
   const input = useRef<HTMLInputElement>(null);
@@ -73,6 +76,8 @@ export function ContainerContents({
           title="Mi kerüljön bele?"
           groups={candidates}
           testId="add-items"
+          // Only items go into a csomag: no type switch.
+          filters={{ people, noTypes: true }}
           onConfirm={(ids) => start(() => addToContainer(containerId, ids))}
         />
         <form

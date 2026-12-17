@@ -25,7 +25,16 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
   const [[bundle], all, contents, moves, cars, people, current, nameLoc] = await Promise.all([
     db.select().from(schema.bundle).where(eq(schema.bundle.id, id)),
     db
-      .select({ id: schema.bundle.id, name: schema.bundle.name, kind: schema.bundle.kind, size: schema.bundle.size, pictureId: schema.bundle.pictureId })
+      .select({
+        id: schema.bundle.id,
+        name: schema.bundle.name,
+        kind: schema.bundle.kind,
+        size: schema.bundle.size,
+        pictureId: schema.bundle.pictureId,
+        home: schema.bundle.home,
+        homePersonId: schema.bundle.homePersonId,
+        ownerId: schema.bundle.ownerId,
+      })
       .from(schema.bundle)
       .orderBy(asc(schema.bundle.name)),
     gearContents(),
@@ -67,11 +76,22 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
     sub: sub || null,
     avatar: <Avatar kind={kind} name={b.name} pictureId={b.pictureId} size="xs" />,
   });
-  // Container page: items not in it yet, loose ones first.
+  // Container page: items not in it yet, loose ones first; as gear cards, with the cucc filters.
   const freeItems = all.filter((b) => b.kind === "item" && !insideSet.has(b.id));
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const itemCard = (b: (typeof all)[number], sub?: string | null) => ({
+    id: b.id,
+    label: b.name,
+    sub:
+      [sub, b.home === "person_home" ? `${nameOf.get(b.homePersonId ?? "") ?? "?"} otthon` : null, b.ownerId ? `${nameOf.get(b.ownerId) ?? "?"} cucca` : null]
+        .filter(Boolean)
+        .join(" · ") || null,
+    gear: { pictureId: b.pictureId, container: false, size: b.size },
+    filter: { name: b.name, kind: b.kind, home: b.home, homePersonId: b.homePersonId, ownerId: b.ownerId },
+  });
   const itemCandidates: PickGroup[] = [
-    { title: "Különálló tárgyak", items: freeItems.filter((b) => !containersOf(b.id).length).map((b) => pick(b, "bundle")) },
-    { title: "Már másik csomagban", items: freeItems.filter((b) => containersOf(b.id).length).map((b) => pick(b, "bundle", containerNames(b.id))) },
+    { title: "Különálló tárgyak", items: freeItems.filter((b) => !containersOf(b.id).length).map((b) => itemCard(b)) },
+    { title: "Már másik csomagban", items: freeItems.filter((b) => containersOf(b.id).length).map((b) => itemCard(b, `${containerNames(b.id)} csomagban`)) },
   ];
   // Item page: containers it isn't in yet.
   const myContainers = isContainer ? [] : containersOf(id);
@@ -123,6 +143,7 @@ export default async function EditBundlePage({ params }: PageProps<"/cuccok/[id]
             containerName={bundle.name}
             contents={inside.map((i) => ref(i, containerNames(i, id) ? `ebben is: ${containerNames(i, id)}` : null))}
             candidates={itemCandidates}
+            people={people.map((p) => ({ id: p.id, name: p.name }))}
           />
         ) : (
           <ItemContainers itemId={id} itemName={bundle.name} containers={myContainers.map((c) => ref(c))} candidates={containerCandidates} />

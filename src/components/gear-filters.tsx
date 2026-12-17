@@ -48,6 +48,7 @@ export function FilterFields({
   total,
   onClear,
   className,
+  noTypes,
 }: {
   types: FilterOption[];
   tipus: string;
@@ -67,11 +68,13 @@ export function FilterFields({
   total: number;
   onClear: () => void;
   className?: string;
+  /** leave out the type switch (e.g. only items can be picked) */
+  noTypes?: boolean;
 }) {
   const active = Boolean(tipus || hol || kie || q.trim());
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="filters">
-      <div role="radiogroup" aria-label="Típus" className="grid grid-cols-3 rounded-xl border bg-muted/40 p-1">
+      <div hidden={noTypes} role="radiogroup" aria-label="Típus" className="grid grid-cols-3 rounded-xl border bg-muted/40 p-1">
         {types.map((t) => {
           const on = tipus === t.value;
           return (
@@ -197,6 +200,7 @@ export function GearFilters({
   found,
   withSort,
   className,
+  noTypes,
 }: {
   f: GearFilterState;
   gear: FilterGear[];
@@ -206,6 +210,8 @@ export function GearFilters({
   /** the Méret / Név order switch next to the search */
   withSort?: boolean;
   className?: string;
+  /** leave out the type switch */
+  noTypes?: boolean;
 }) {
   const nameOf = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
   const byName = (a: string, b: string) => (nameOf.get(a) ?? "").localeCompare(nameOf.get(b) ?? "", "hu");
@@ -254,6 +260,7 @@ export function GearFilters({
       onSort={withSort ? f.setSort : undefined}
       total={n((g) => base(g) && f.placeAndOwner(g))}
       onClear={f.reset}
+      noTypes={noTypes}
     />
   );
 }
