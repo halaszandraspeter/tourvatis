@@ -68,7 +68,7 @@ export function MobileNav() {
   return (
     <>
       {/* Below the header, so tapping my picture switches straight to that menu. */}
-      {open && <div className="fixed inset-0 top-20 z-20 bg-black/40 md:hidden" onClick={() => close()} aria-hidden />}
+      {open && <div className="fixed inset-0 top-[calc(5rem+env(safe-area-inset-top))] z-20 bg-black/40 md:hidden" onClick={() => close()} aria-hidden />}
       {/* "Több": a column of icons rising above its tab. */}
       <div
         id="more-menu"

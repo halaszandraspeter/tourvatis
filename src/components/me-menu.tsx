@@ -44,7 +44,7 @@ export function MeMenu({ me }: { me: { id: string; name: string; pictureId: stri
         <span className="absolute top-full left-1/2 mt-0.5 max-w-20 -translate-x-1/2 truncate text-xs font-medium whitespace-nowrap">{me.name}</span>
       </button>
       {/* Rendered on <body>: the header's blur would otherwise trap a fixed overlay inside it. */}
-      {open && createPortal(<div className="fixed inset-0 top-20 z-20 bg-black/40" onClick={() => close()} aria-hidden data-testid="me-backdrop" />, document.body)}
+      {open && createPortal(<div className="fixed inset-0 top-[calc(5rem+env(safe-area-inset-top))] z-20 bg-black/40" onClick={() => close()} aria-hidden data-testid="me-backdrop" />, document.body)}
       <div
         id="me-menu"
         data-testid="me-menu"
