@@ -4,11 +4,11 @@ import { SectionTitle } from "@/components/section-title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
-import { AlertTriangle, ExternalLink, MapPin, Pencil, Phone, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, MapPin, Pencil, Phone, Plus, RefreshCw } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ChoiceSheet } from "@/components/choice-sheet";
 import { db, schema } from "@/db";
-import { ActionForm, Field, NativeSelect, SubmitButton } from "@/components/form";
+import { ActionForm, Field, SubmitButton } from "@/components/form";
 import { DeleteButton } from "@/components/confirm-actions";
 import { PageHeader } from "@/components/page-header";
 import { WeatherSummary, WithWeather } from "@/components/weather";
@@ -21,17 +21,20 @@ import { DateTime24 } from "@/components/datetime24";
 import { loadEvent } from "@/lib/events";
 import { loadLog } from "@/lib/changelog";
 import { isUuid } from "@/lib/form-data";
-import { mapsLink } from "@/lib/google";
-import { movePlaceLabel, movePlaces, stepKindLabel } from "@/lib/labels";
+import { hasGoogleKey, mapsLink } from "@/lib/google";
+import { movePlaceLabel } from "@/lib/labels";
 import type { Board } from "@/lib/events";
 import type { TimelineWarning } from "@/lib/timeline";
 import { formatDateTime, formatDayLong, formatTime, now, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
-import { addStep, deleteEvent, refreshRoutes, updateEventBasics } from "../actions";
+import { deleteEvent, refreshRoutes, updateEventBasics } from "../actions";
 import { AttendeeList } from "./attendees";
 import { MoveBoard } from "./car-board";
 import { GearList } from "./gear-list";
 import { TimelineView } from "./timeline-view";
+import { TimelineEditor } from "./timeline-editor";
+import { stepAccent } from "@/lib/phase";
+import { stepLabel } from "@/lib/timeline";
 
 /** "2 autó · 3 saját úton": what a move's board says at a glance. */
 function summaryOf(b: Board) {
@@ -43,8 +46,10 @@ function summaryOf(b: Board) {
   return parts.join(" · ") || null;
 }
 
-export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">) {
+export default async function EventPage({ params, searchParams }: PageProps<"/esemenyek/[id]">) {
   const { id } = await params;
+  /** Edit mode for the run sheet (?szerkesztes=1): reorder, retime, rename, add and delete steps. */
+  const editing = (await searchParams).szerkesztes === "1";
   if (!isUuid(id)) notFound();
   const data = await loadEvent(id);
   if (!data) notFound();
@@ -211,7 +216,7 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
         </div>
       )}
 
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <SectionTitle icon={Clock} color="sky">Menetrend</SectionTitle>
         <form action={refreshRoutes} className="ml-auto">
           <input type="hidden" name="id" value={event.id} />
@@ -219,6 +224,25 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
             <RefreshCw /> Menetidők frissítése
           </SubmitButton>
         </form>
+        {/* Toggles the run sheet between reading and editing (same button to go back). */}
+        <Link
+          href={editing ? `/esemenyek/${event.id}` : `/esemenyek/${event.id}?szerkesztes=1`}
+          scroll={false}
+          replace
+          className={buttonVariants({ variant: editing ? "default" : "outline" })}
+          aria-pressed={editing}
+          data-testid="timeline-edit-toggle"
+        >
+          {editing ? (
+            <>
+              <Check /> Kész
+            </>
+          ) : (
+            <>
+              <Pencil /> Szerkesztés
+            </>
+          )}
+        </Link>
       </div>
       <p className="mb-2 text-xs text-muted-foreground">
         {event.routesComputedAt ? `Menetidők számolva: ${formatDateTime(event.routesComputedAt)}.` : "Menetidők még nincsenek számolva."}
@@ -231,58 +255,44 @@ export default async function EventPage({ params }: PageProps<"/esemenyek/[id]">
           <span className="ml-2">Előpakolás a próbateremben</span>
         </div>
       )}
-      <Suspense fallback={runSheet(null)}>
-        <WithWeather steps={timeline.steps} places={weatherPlaces(start, venue, settings)}>
-          {runSheet}
-        </WithWeather>
-      </Suspense>
-
-      <details className="mt-3 rounded-xl border">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium">
-          <Plus className="size-4" /> Lépés hozzáadása
-        </summary>
-        <div className="border-t p-3">
-          <ActionForm action={addStep} submitLabel="Hozzáadás">
-            <input type="hidden" name="eventId" value={event.id} />
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Név" htmlFor="new-label">
-                <Input id="new-label" name="label" placeholder="pl. Interjú" required />
-              </Field>
-              <Field label="Típus" htmlFor="new-kind">
-                <NativeSelect id="new-kind" name="kind" defaultValue="custom">
-                  {(["custom", "pack", "move", "soundcheck"] as const).map((k) => (
-                    <option key={k} value={k}>{stepKindLabel[k]}</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field label="Időtartam (perc)" htmlFor="new-dur">
-                <Input id="new-dur" name="durationMin" type="number" min={0} defaultValue={15} />
-              </Field>
-              <Field label="Melyik után?" htmlFor="new-after">
-                <NativeSelect id="new-after" name="afterStepId">
-                  {timeline.steps.map((s) => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field label="Utazásnál: honnan" htmlFor="new-from">
-                <NativeSelect id="new-from" name="moveFrom" defaultValue="practice_room">
-                  {movePlaces.map((p) => (
-                    <option key={p} value={p}>{movePlaceLabel[p]}</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field label="Utazásnál: hova" htmlFor="new-to">
-                <NativeSelect id="new-to" name="moveTo" defaultValue="venue">
-                  {movePlaces.map((p) => (
-                    <option key={p} value={p}>{movePlaceLabel[p]}</option>
-                  ))}
-                </NativeSelect>
-              </Field>
-            </div>
-          </ActionForm>
-        </div>
-      </details>
+      {editing ? (
+        <TimelineEditor
+          eventId={event.id}
+          googleEnabled={hasGoogleKey()}
+          steps={timeline.steps.map((s) => {
+            const a = stepAccent(s);
+            const place = (p: string | null) =>
+              p === "venue" ? (venue?.name ?? "Helyszín") : p === "custom" ? (s.placeAddress ?? "Egyéb hely") : p ? movePlaceLabel[p as keyof typeof movePlaceLabel] : "?";
+            return {
+              id: s.id,
+              kind: s.kind,
+              label: stepLabel(s),
+              rawLabel: s.label,
+              time: s.start ? formatTime(s.start) : "",
+              startIso: s.start?.toISOString() ?? "",
+              durationMin: s.durationMin,
+              effectiveMin: s.effectiveMin,
+              pinned: Boolean(s.pinnedAt),
+              skipped: s.skipReason !== null,
+              moveFrom: s.moveFrom ?? null,
+              moveTo: s.moveTo ?? null,
+              band: s.moveType === "band",
+              placeAddress: s.placeAddress ?? null,
+              placeLat: s.placeLat ?? null,
+              placeLng: s.placeLng ?? null,
+              route: s.kind === "move" ? `${place(s.moveFrom ?? null)} → ${place(s.moveTo ?? null)}` : null,
+              packRole: s.packRole ?? null,
+              accent: { soft: a.soft, text: a.text, border: a.border },
+            };
+          })}
+        />
+      ) : (
+        <Suspense fallback={runSheet(null)}>
+          <WithWeather steps={timeline.steps} places={weatherPlaces(start, venue, settings)}>
+            {runSheet}
+          </WithWeather>
+        </Suspense>
+      )}
 
       <AttendeeList
         eventId={event.id}

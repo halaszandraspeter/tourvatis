@@ -91,8 +91,13 @@ export function moveType(s: Pick<StepInput, "kind" | "moveFrom" | "moveTo">): Mo
 }
 
 export const isBandMove = (s: Pick<StepInput, "kind" | "moveFrom" | "moveTo">) => moveType(s) === "band";
-export const carriesGear = (s: Pick<StepInput, "kind" | "cargo">) => s.kind === "move" && s.cargo !== "people";
-export const carriesPeople = (s: Pick<StepInput, "kind" | "cargo">) => s.kind === "move" && s.cargo !== "gear";
+/**
+ * What a move carries follows from where it goes (no setting): trips from or to everyone's homes
+ * carry people (and their own things), every other trip can carry gear too — at the practice room
+ * the gear is there to load, at a venue or on the way back it can be repacked.
+ */
+export const carriesGear = (s: Pick<StepInput, "kind" | "moveFrom" | "moveTo">) => s.kind === "move" && s.moveFrom !== "homes" && s.moveTo !== "homes";
+export const carriesPeople = (s: Pick<StepInput, "kind">) => s.kind === "move";
 
 /** Generic pack steps are named after what they do here; custom names are kept. */
 export const GENERIC_PACK_LABELS = ["", "Pakolás", "Bepakolás", "Kipakolás"];

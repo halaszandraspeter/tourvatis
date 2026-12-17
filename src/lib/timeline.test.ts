@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTimeline, stepLabel, type EventInput, type StepInput, type StepKind } from "./timeline";
+import { carriesGear, computeTimeline, stepLabel, type EventInput, type StepInput, type StepKind } from "./timeline";
 import { formatTime, parseLocalDateTime, resolveNearTime } from "./time";
 
 const at = (s: string) => parseLocalDateTime(s)!;
@@ -179,5 +179,18 @@ describe("global settings", () => {
     const t = computeTimeline(event(), standard());
     expect(t.steps.find((s) => s.label === "Oda")!.bufferUsed).toBe(15);
     expect(t.steps.find((s) => s.label === "Gyülekezés")!.effectiveMin).toBe(15);
+  });
+});
+
+describe("what a move carries", () => {
+  it("follows from where it goes: home trips carry people only, every other trip gear too", () => {
+    const m = (moveFrom: string, moveTo: string, cargo: "people" | "gear" | "both" | null = null) =>
+      carriesGear({ kind: "move", moveFrom, moveTo, cargo } as Parameters<typeof carriesGear>[0]);
+    expect(m("homes", "practice_room", "both")).toBe(false);
+    expect(m("venue", "homes")).toBe(false);
+    // an old "people only" setting no longer stops gear on a band trip
+    expect(m("practice_room", "venue", "people")).toBe(true);
+    expect(m("venue", "custom")).toBe(true);
+    expect(carriesGear({ kind: "pack", moveFrom: null, moveTo: null } as Parameters<typeof carriesGear>[0])).toBe(false);
   });
 });

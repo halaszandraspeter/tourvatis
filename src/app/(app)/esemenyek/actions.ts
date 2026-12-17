@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
 import { addressShape, checkbox, isUuid, optNumber, optText, parseForm, reqText } from "@/lib/form-data";
-import { moveCargos, movePlaces, travelModes } from "@/lib/labels";
+import { movePlaces, travelModes } from "@/lib/labels";
 import { addDefaultAttendees, recomputeEvent } from "@/lib/recompute";
 import { copyBoardFromEvent, removePersonFromEvent } from "@/lib/board";
 import { logChange, requireAuth } from "@/lib/session";
@@ -283,7 +283,6 @@ const UpdateStep = z.object({
   skipped: checkbox,
   moveFrom: z.enum(movePlaces).optional().catch(undefined),
   moveTo: z.enum(movePlaces).optional().catch(undefined),
-  cargo: z.enum(moveCargos).optional().catch(undefined),
   placeAddress: optText,
   placeLat: optNumber,
   placeLng: optNumber,
@@ -299,7 +298,8 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   if (!row) return { error: "A lépés nem létezik" };
 
   let pinnedAt = row.step.pinnedAt;
-  if (row.step.kind !== "show" && v.time && v.time !== v.shownTime) {
+  // A move has no time of its own (it runs between the steps around it).
+  if (row.step.kind !== "show" && row.step.kind !== "move" && v.time && v.time !== v.shownTime) {
     const near = v.computedStart ? new Date(v.computedStart) : row.event.showStart;
     pinnedAt = resolveNearTime(v.time, near);
     if (!pinnedAt) return { error: "Hibás időpont (ÓÓ:PP)" };
@@ -310,7 +310,6 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
       ? {
           moveFrom: v.moveFrom,
           moveTo: v.moveTo,
-          cargo: v.cargo ?? row.step.cargo,
           placeAddress: v.placeAddress,
           placeLat: v.placeAddress ? v.placeLat : null,
           placeLng: v.placeAddress ? v.placeLng : null,
@@ -319,16 +318,15 @@ export async function updateStep(_prev: ActionResult, fd: FormData): Promise<Act
   if ("moveFrom" in move && move.moveFrom === move.moveTo) return { error: "Az utazás két vége legyen különböző" };
   await db
     .update(schema.eventStep)
-    .set({ label: v.label, durationMin: v.durationMin, skipped: v.skipped, pinnedAt, ...move })
+    .set({ label: v.label, durationMin: v.durationMin, skipped: fd.has("skipped") ? v.skipped : row.step.skipped, pinnedAt, ...move })
     .where(eq(schema.eventStep.id, v.id));
 
   const parts: string[] = [];
   if (pinnedAt && pinnedAt.getTime() !== row.step.pinnedAt?.getTime()) parts.push(`rögzítve ${formatTime(pinnedAt)}`);
   if (v.durationMin !== row.step.durationMin) parts.push(`${row.step.durationMin} → ${v.durationMin} perc`);
-  if (v.skipped !== row.step.skipped) parts.push(v.skipped ? "kihagyva" : "visszakapcsolva");
+  if (fd.has("skipped") && v.skipped !== row.step.skipped) parts.push(v.skipped ? "kihagyva" : "visszakapcsolva");
   if (v.label !== row.step.label) parts.push(`átnevezve: ${v.label}`);
   if ("moveFrom" in move && (move.moveFrom !== row.step.moveFrom || move.moveTo !== row.step.moveTo)) parts.push("útvonal módosítva");
-  if ("cargo" in move && move.cargo !== row.step.cargo) parts.push("rakomány módosítva");
   await recomputeEvent(row.event.id);
   if (parts.length) await logChange("event", row.event.id, `${row.event.title} · ${row.step.label}: ${parts.join(", ")}`);
   revalidatePath(`/esemenyek/${row.event.id}`);
@@ -355,42 +353,84 @@ export async function deleteStep(fd: FormData) {
   revalidatePath(`/esemenyek/${row.event.id}`);
 }
 
+const ReorderSteps = z.object({
+  eventId: z.uuid(),
+  /** every step of the event, comma-separated, in the new order */
+  stepIds: z.string().transform((v) => v.split(",").filter(Boolean)).pipe(z.array(z.uuid()).min(1)),
+});
+
+/** Edit mode: the run sheet's rows dragged into a new order. */
+export async function reorderSteps(fd: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = parseForm(ReorderSteps, fd);
+  if (!parsed.success) return { error: parsed.error };
+  const { eventId, stepIds } = parsed.data;
+  const steps = await db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, eventId)).orderBy(asc(schema.eventStep.sort));
+  const known = new Set(steps.map((s) => s.id));
+  if (stepIds.length !== steps.length || !stepIds.every((id) => known.has(id))) return { error: "A menetrend közben változott, töltsd újra" };
+  if (stepIds.join() === steps.map((s) => s.id).join()) return { ok: true };
+  for (const [i, id] of stepIds.entries()) await db.update(schema.eventStep).set({ sort: i }).where(eq(schema.eventStep.id, id));
+  await recomputeEvent(eventId);
+  const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
+  const byId = new Map(steps.map((s) => [s.id, s.label]));
+  await logChange("event", eventId, `${ev?.title ?? ""} · menetrend átrendezve: ${stepIds.map((id) => byId.get(id)).join(" → ")}`);
+  revalidatePath(`/esemenyek/${eventId}`);
+  return { ok: true };
+}
+
 const AddStep = z.object({
   eventId: z.uuid(),
-  afterStepId: z.uuid("Válaszd ki, melyik lépés után"),
+  /** empty: before the first step */
+  afterStepId: optUuid,
   label: z.string().trim().min(1, "Név kötelező"),
   durationMin: z.coerce.number().int().min(0).max(24 * 60),
   kind: z.enum(["custom", "pack", "move", "soundcheck"]).catch("custom"),
   moveFrom: z.enum(movePlaces).catch("practice_room"),
   moveTo: z.enum(movePlaces).catch("venue"),
+  placeAddress: optText,
+  placeLat: optNumber,
+  placeLng: optNumber,
 });
 
 export async function addStep(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   await requireAuth();
   const parsed = parseForm(AddStep, fd);
   if (!parsed.success) return { error: parsed.error };
-  const { eventId, afterStepId, label, durationMin, kind, moveFrom, moveTo } = parsed.data;
+  const { eventId, afterStepId, label, durationMin, kind, moveFrom, moveTo, placeAddress, placeLat, placeLng } = parsed.data;
   if (kind === "move" && moveFrom === moveTo) return { error: "Az utazás két vége legyen különböző" };
-  const [after] = await db
-    .select()
-    .from(schema.eventStep)
-    .where(and(eq(schema.eventStep.id, afterStepId), eq(schema.eventStep.eventId, eventId)));
-  if (!after) return { error: "Ismeretlen lépés" };
+  let after: typeof schema.eventStep.$inferSelect | undefined;
+  if (afterStepId) {
+    [after] = await db
+      .select()
+      .from(schema.eventStep)
+      .where(and(eq(schema.eventStep.id, afterStepId), eq(schema.eventStep.eventId, eventId)));
+    if (!after) return { error: "Ismeretlen lépés" };
+  }
+  const sort = after ? after.sort + 1 : 0;
   await db
     .update(schema.eventStep)
     .set({ sort: sql`${schema.eventStep.sort} + 1` })
-    .where(and(eq(schema.eventStep.eventId, eventId), gt(schema.eventStep.sort, after.sort)));
+    .where(and(eq(schema.eventStep.eventId, eventId), gt(schema.eventStep.sort, sort - 1)));
   const homes = moveFrom === "homes" || moveTo === "homes";
+  const custom = moveFrom === "custom" || moveTo === "custom";
   await db.insert(schema.eventStep).values({
     eventId,
     kind,
     label,
     durationMin,
-    sort: after.sort + 1,
-    ...(kind === "move" ? { moveFrom, moveTo, cargo: homes ? ("people" as const) : ("both" as const), bufferMin: homes ? 0 : 15 } : {}),
+    sort,
+    ...(kind === "move"
+      ? {
+          moveFrom,
+          moveTo,
+          cargo: homes ? ("people" as const) : ("both" as const),
+          bufferMin: homes ? 0 : 15,
+          ...(custom && placeAddress ? { placeAddress, placeLat, placeLng } : {}),
+        }
+      : {}),
   });
   await recomputeEvent(eventId);
-  await logChange("event", eventId, `Új lépés: ${label} (${durationMin} perc), ${after.label} után`);
+  await logChange("event", eventId, `Új lépés: ${label} (${durationMin} perc), ${after ? `${after.label} után` : "az elején"}`);
   revalidatePath(`/esemenyek/${eventId}`);
   return { ok: true };
 }

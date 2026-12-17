@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, House, Plus, Trash2, Users } from "lucide-react";
 import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { moveCargoLabel, moveCargos, movePlaceLabel, movePlaces, stepKindLabel, stepKinds, type StepKind, type TemplateStepDef } from "@/lib/labels";
+import { movePlaceLabel, movePlaces, stepKindLabel, stepKinds, type StepKind, type TemplateStepDef } from "@/lib/labels";
 import { computeTimeline, isBandMove, moveType, stepLabel } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { stepAccent } from "@/lib/phase";
@@ -159,11 +159,6 @@ export function StepsEditor({ initial, gatherMin }: { initial: EditorStep[]; gat
                     <NativeSelect aria-label="Hova" value={r.moveTo ?? "venue"} onChange={(e) => update(r.key, { moveTo: e.target.value as EditorStep["moveTo"] })} className="w-auto">
                       {movePlaces.map((pl) => (
                         <option key={pl} value={pl}>{movePlaceLabel[pl]}</option>
-                      ))}
-                    </NativeSelect>
-                    <NativeSelect aria-label="Mit visz" value={r.cargo ?? "both"} onChange={(e) => update(r.key, { cargo: e.target.value as EditorStep["cargo"] })} className="w-auto">
-                      {moveCargos.map((c) => (
-                        <option key={c} value={c}>{moveCargoLabel[c]}</option>
                       ))}
                     </NativeSelect>
                   </>
