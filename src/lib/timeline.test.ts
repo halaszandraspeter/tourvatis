@@ -94,9 +94,16 @@ describe("computeTimeline", () => {
 
   it("recalculates unpinned steps when the show moves, pinned ones stay", () => {
     const steps = [move("Gy", "homes", "practice_room", 15), step("soundcheck", 30), step("show", 60)];
+    steps[1].pinnedAt = at("2026-12-20T17:00");
+    const t = computeTimeline(event({ showStart: at("2026-12-20T21:00") }), steps);
+    expect(times(t)).toEqual(["Gy 16:45", "soundcheck 17:00", "show 21:00"]);
+  });
+
+  it("a move always follows the steps around it (an old pinned time is ignored)", () => {
+    const steps = [move("Gy", "homes", "practice_room", 15), step("soundcheck", 30), step("show", 60)];
     steps[0].pinnedAt = at("2026-12-20T17:00");
     const t = computeTimeline(event({ showStart: at("2026-12-20T21:00") }), steps);
-    expect(times(t)).toEqual(["Gy 17:00", "soundcheck 20:30", "show 21:00"]);
+    expect(times(t)).toEqual(["Gy 20:15", "soundcheck 20:30", "show 21:00"]);
   });
 
   it("skips manual, preload and continue steps without consuming time", () => {

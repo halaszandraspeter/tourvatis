@@ -294,7 +294,7 @@ export function DriveConnector({
         </span>
       </span>
       {/* A see-through card with a dashed outline: a trip, not an activity, but not floating either. */}
-      <details className="group my-1 min-w-0 flex-1 self-center rounded-xl border border-dashed border-sky-500/50 open:bg-muted/20" data-testid="travel-card">
+      <details className="group my-1 min-w-0 flex-1 self-center rounded-xl border border-dashed border-sky-500/50" data-testid="travel-card">
         <summary
           className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2.5 hover:bg-sky-500/5"
           aria-label={skipped ? `${step.label}: kihagyva` : `${step.label}: indulás ${step.start ? formatTime(step.start) : "?"}, ${from} → ${to}`}
@@ -325,10 +325,9 @@ export function DriveConnector({
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <div className="mx-2 mb-2 overflow-hidden rounded-xl border bg-muted/30">
-          {board && !skipped && <div className="p-3">{board}</div>}
-          <StepSettings step={step} />
-        </div>
+        {/* Its time follows the steps around it, so there is nothing to set here: all the room
+            goes to the cars. */}
+        {board && !skipped && <div className="px-2 pb-2">{board}</div>}
       </details>
     </li>
   );

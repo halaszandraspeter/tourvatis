@@ -171,6 +171,10 @@ export function computeTimeline(event: EventInput, steps: StepInput[], opts: Tim
     anchor = 0;
   }
 
+  // A move has no time of its own: it always runs between the steps around it (an old pinned
+  // time on one is ignored).
+  const pinOf = (s: ComputedStep) => (s.kind === "move" ? null : s.pinnedAt);
+
   if (active.length) {
     const a = active[anchor];
     a.start = event.showStart;
@@ -178,12 +182,12 @@ export function computeTimeline(event: EventInput, steps: StepInput[], opts: Tim
 
     for (let i = anchor - 1; i >= 0; i--) {
       const s = active[i];
-      s.start = s.pinnedAt ?? addMin(active[i + 1].start!, -s.effectiveMin);
+      s.start = pinOf(s) ?? addMin(active[i + 1].start!, -s.effectiveMin);
       s.end = addMin(s.start, s.effectiveMin);
     }
     for (let i = anchor + 1; i < active.length; i++) {
       const s = active[i];
-      s.start = s.pinnedAt ?? active[i - 1].end!;
+      s.start = pinOf(s) ?? active[i - 1].end!;
       s.end = addMin(s.start, s.effectiveMin);
     }
 

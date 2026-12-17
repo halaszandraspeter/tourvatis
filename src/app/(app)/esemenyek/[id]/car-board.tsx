@@ -19,7 +19,7 @@ import {
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CornerX } from "@/components/remove-corner";
-import { AlertTriangle, Car as CarIcon, GripVertical, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
+import { AlertTriangle, Car as CarIcon, CheckCircle2, GripVertical, Package, Plus, SteeringWheel, Trash2, X } from "lucide-react";
 import { DialogFrame } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
 import { NativeSelect } from "@/components/form";
@@ -985,6 +985,7 @@ export function MoveBoard({
   const dragged = new Set(Object.values(drag?.lists ?? {}).flat());
   const pool = board.poolPeople.filter((p) => !dragged.has(p.personId));
   const unset = pool.filter((p) => !p.mode);
+  const done = !(board.moveType === "band" ? board.poolPeople : board.poolPeople.filter((p) => !p.mode)).length && !board.poolBundles.length;
   return (
     <CandidatesContext.Provider value={candidates}>
     <RunContext.Provider value={run}>
@@ -1056,7 +1057,16 @@ export function MoveBoard({
       </div>
 
       <Drop id="pool:" className="rounded-xl border border-dashed p-3">
-        <div className="mb-2 text-xs font-medium text-muted-foreground">{POOL_TITLE[board.moveType]}</div>
+        {/* Done when every person and every needed piece of gear has a place (cars or own way). */}
+        {done ? (
+          <div className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400" data-testid="pool-done">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden /> Mindenki beosztva
+          </div>
+        ) : (
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-400" data-testid="pool-open">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden /> {POOL_TITLE[board.moveType]}
+          </div>
+        )}
         {/* Gyülekezés / Hazaindulás: people not set up yet (tap to choose how they come). */}
         {board.moveType !== "band" && unset.length > 0 && (
           <div className="mb-2 flex flex-col gap-1.5" data-testid="not-set">
@@ -1082,9 +1092,6 @@ export function MoveBoard({
               {b.where && <span className="text-xs text-muted-foreground">· {b.where}</span>}
             </Chip>
           ))}
-          {!(board.moveType === "band" ? pool : unset).length && !board.poolBundles.length && (
-            <span className="text-sm text-muted-foreground">Mindenki és minden cucc be van osztva.</span>
-          )}
         </div>
         {board.broughtBy.length > 0 && (
           <ul className="mt-2 text-xs text-muted-foreground">
