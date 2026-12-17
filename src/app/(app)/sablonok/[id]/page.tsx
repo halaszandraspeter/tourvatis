@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DeleteButton } from "@/components/confirm-actions";
-import { PageHeader } from "@/components/page-header";
 import { isUuid } from "@/lib/form-data";
 import { getSettings } from "@/lib/settings";
 import { deleteTemplate } from "../actions";
@@ -19,12 +18,9 @@ export default async function EditTemplatePage({ params }: PageProps<"/sablonok/
   if (!template) notFound();
   return (
     <div className="max-w-2xl">
-      <PageHeader title={template.name} back="/sablonok" />
-      <p className="mb-4 text-sm text-muted-foreground">
-        A változás csak az ezután létrehozott eseményekre hat, a meglévők saját másolatot használnak.
-      </p>
       <TemplateForm
         template={template}
+        note="A változás csak az ezután létrehozott eseményekre hat, a meglévők saját másolatot használnak."
         gatherMin={settings.gatherMin}
         steps={steps.map(({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }) => ({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }))}
       footer={<DeleteButton action={deleteTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />

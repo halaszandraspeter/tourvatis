@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DeleteButton } from "@/components/confirm-actions";
-import { PageHeader } from "@/components/page-header";
 import { isUuid } from "@/lib/form-data";
 import { deleteGearTemplate } from "../actions";
 import { GearTemplateForm } from "../gear-template-form";
@@ -17,11 +16,9 @@ export default async function EditGearTemplatePage({ params }: PageProps<"/sablo
   if (!template) notFound();
   return (
     <div className="max-w-2xl">
-      <PageHeader title={template.name} back="/sablonok" />
-      <p className="mb-4 text-sm text-muted-foreground">
-        A változás csak az ezután létrehozott eseményekre hat, a meglévők saját listát használnak.
-      </p>
-      <GearTemplateForm template={template} selected={rows.map((r) => r.bundleId)} footer={<DeleteButton action={deleteGearTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />
+      <GearTemplateForm
+        template={template}
+        note="A változás csak az ezután létrehozott eseményekre hat, a meglévők saját listát használnak." selected={rows.map((r) => r.bundleId)} footer={<DeleteButton action={deleteGearTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />
     </div>
   );
 }

@@ -2,7 +2,9 @@
 
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +18,7 @@ export function ActionForm({
   className,
   submitLabel = "Mentés",
   footer,
+  note,
 }: {
   action: FormAction;
   children: ReactNode;
@@ -23,6 +26,8 @@ export function ActionForm({
   submitLabel?: string;
   /** shown on the left of the save button, e.g. a delete button */
   footer?: ReactNode;
+  /** a hint between its own line and the buttons */
+  note?: ReactNode;
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const form = useRef<HTMLFormElement>(null);
@@ -39,6 +44,7 @@ export function ActionForm({
         </p>
       )}
       {state?.ok && <p className="text-sm text-emerald-700">Mentve ✓</p>}
+      {note && <p className="border-t pt-4 text-sm text-muted-foreground" data-testid="form-note">{note}</p>}
       {footer ? (
         <div className="flex items-center justify-between gap-2 border-t pt-4">
           {footer}
@@ -50,6 +56,31 @@ export function ActionForm({
         </div>
       )}
     </form>
+  );
+}
+
+/**
+ * The page title as the name field: a back arrow and the name in title size, editable in place
+ * (no separate "Név" label). Put it first inside the form, instead of a page header.
+ */
+export function TitleField({ back, name = "name", defaultValue, placeholder }: { back: string; name?: string; defaultValue?: string; placeholder?: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Link href={back} className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Vissza">
+        <ChevronLeft />
+      </Link>
+      <input
+        id={name}
+        name={name}
+        defaultValue={defaultValue}
+        placeholder={placeholder}
+        required
+        aria-label="Név"
+        autoComplete="off"
+        data-testid="title-field"
+        className="h-11 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xl font-bold tracking-tight outline-none placeholder:font-semibold placeholder:text-muted-foreground/60 hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:bg-input/30"
+      />
+    </div>
   );
 }
 

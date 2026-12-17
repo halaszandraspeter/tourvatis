@@ -6,13 +6,12 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { isUuid, optText, parseForm, reqText } from "@/lib/form-data";
+import { isUuid, parseForm, reqText } from "@/lib/form-data";
 import { logChange, requireAuth } from "@/lib/session";
 
 const GearTemplateForm = z.object({
   id: z.string().optional(),
   name: reqText("Név kötelező"),
-  notes: optText,
 });
 
 export async function saveGearTemplate(_prev: ActionResult, fd: FormData): Promise<ActionResult> {

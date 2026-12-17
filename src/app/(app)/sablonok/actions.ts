@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
-import { optText, parseForm, reqText } from "@/lib/form-data";
+import { parseForm, reqText } from "@/lib/form-data";
 import { moveCargos, movePlaces, stepKinds } from "@/lib/labels";
 import { logChange, requireAuth } from "@/lib/session";
 
@@ -24,7 +24,6 @@ const TemplateForm = z.object({
   id: z.string().optional(),
   name: reqText("Név kötelező"),
   endMode: z.enum(["return", "continue"]),
-  notes: optText,
   steps: z
     .string()
     .transform((s, ctx) => {
