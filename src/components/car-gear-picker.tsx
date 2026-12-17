@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownWideNarrow, Plus, Search, User, X } from "lucide-react";
+import { Plus, Search, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DIALOG_CLASS, SHEET_BAR, useDialog } from "@/components/use-dialog";
 import { GearCard, type PickItem } from "@/components/pick-dialog";
@@ -16,7 +16,7 @@ type Tab = "koncert" | "minden";
  * Koncertre: the event's needed gear (not in a car yet, brought from home, in another car).
  * Minden: every container and every item in no container that is where this trip starts
  * (so gear can be packed ahead for another gig, or left in a car).
- * Then whose it is and the order (as on the gear page), and a name search.
+ * Then a name search and whose it is; bigger gear first, then by name.
  */
 export function CarGearPicker({
   title,
@@ -35,7 +35,6 @@ export function CarGearPicker({
   const [tab, setTab] = useState<Tab>(concert.length ? "koncert" : "minden");
   const [kie, setKie] = useState("");
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<"" | "nev">("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   if (!concert.length && !all.length) return null;
 
@@ -62,9 +61,8 @@ export function CarGearPicker({
   const listOf = (t: Tab) => (t === "koncert" ? concert : all);
   const shown = listOf(tab)
     .filter((it) => hit(it) && ownerOk(it, kie))
-    .sort((a, b) =>
-      sort === "nev" ? a.label.localeCompare(b.label, "hu") : bySizeThenName({ name: a.label, size: a.gear?.size ?? null }, { name: b.label, size: b.gear?.size ?? null }),
-    );
+    // Bigger first, then by name.
+    .sort((a, b) => bySizeThenName({ name: a.label, size: a.gear?.size ?? null }, { name: b.label, size: b.gear?.size ?? null }));
   const count = (t: Tab) => listOf(t).filter((it) => hit(it) && ownerOk(it, kie)).length;
   // Owners on this tab (with what the search leaves), names in order; Közös and Bárkié first.
   const base = listOf(tab).filter(hit);
@@ -128,8 +126,21 @@ export function CarGearPicker({
               );
             })}
           </div>
+          {/* The name search and whose it is, side by side (always bigger first, then by name). */}
           <div className="flex gap-2">
             <label className="relative flex min-w-0 flex-[3] items-center">
+              <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
+              <span className="sr-only">Keresés név szerint</span>
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Keresés név szerint…"
+                data-testid="search"
+                className="h-10 w-full rounded-xl border bg-transparent pr-3 pl-9 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+              />
+            </label>
+            <label className="relative flex min-w-0 flex-[2] items-center">
               <User className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
               <span className="sr-only">Kié</span>
               <select value={kie} onChange={(e) => setKie(e.target.value)} data-testid="owner-filter" className={cn(SELECT, kie && ON)}>
@@ -141,28 +152,7 @@ export function CarGearPicker({
               </select>
               <span className="pointer-events-none absolute right-3 text-xs text-muted-foreground" aria-hidden>▾</span>
             </label>
-            <label className="relative flex min-w-0 flex-[2] items-center">
-              <ArrowDownWideNarrow className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
-              <span className="sr-only">Sorrend</span>
-              <select value={sort} onChange={(e) => setSort(e.target.value as "" | "nev")} data-testid="sort" className={SELECT}>
-                <option value="">Méret</option>
-                <option value="nev">Név</option>
-              </select>
-              <span className="pointer-events-none absolute right-3 text-xs text-muted-foreground" aria-hidden>▾</span>
-            </label>
           </div>
-          <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden />
-            <span className="sr-only">Keresés név szerint</span>
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Keresés név szerint…"
-              data-testid="search"
-              className="h-10 w-full rounded-xl border bg-transparent pr-3 pl-9 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-            />
-          </label>
         </div>
         <ul data-scroll className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto overscroll-contain p-3" data-testid="car-gear-list">
           {shown.map((it) => (
