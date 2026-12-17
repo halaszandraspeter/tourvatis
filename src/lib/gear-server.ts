@@ -59,8 +59,10 @@ export async function homeGearChoice(eventId: string) {
   ]);
   const needed = new Set(needs.map((n) => n.bundleId));
   const chosen = new Map(choices.map((c) => [c.bundleId, c.bring]));
-  const byDefault = (id: string) => !needed.size || needed.has(id) || (contents.byContainer.get(id) ?? []).some((i) => needed.has(i));
-  return { bring: (id: string) => chosen.get(id) ?? byDefault(id), byDefault, contents };
+  /** listOnly: on the event's gear list (or holds something on it); else also everything without a list */
+  const byDefault = (id: string, opts: { listOnly?: boolean } = {}) =>
+    (!opts.listOnly && !needed.size) || needed.has(id) || (contents.byContainer.get(id) ?? []).some((i) => needed.has(i));
+  return { bring: (id: string) => chosen.get(id) ?? byDefault(id), byDefault, hasList: needed.size > 0, contents };
 }
 
 /**

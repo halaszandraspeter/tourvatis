@@ -97,7 +97,8 @@ export type BoardCar = {
    * Gyülekezés: every rider's things kept at home, brought or left at home (a checkbox each);
    * Hazaindulás: what they take home (bring is always true there).
    */
-  carry: { bundleId: string; name: string; owner: string; bring: boolean; needed: boolean }[];
+  /** needed: on the event's gear list (null: the event has no gear list) */
+  carry: { bundleId: string; name: string; owner: string; bring: boolean; needed: boolean | null }[];
   schedule: VehicleSchedule;
   routeNote: string | null;
 };
@@ -287,8 +288,11 @@ export async function loadEvent(id: string) {
     };
   };
   const needed = new Set(needRows.map((n) => n.bundleId));
-  // Unticked under "Otthonról hozzák": stays at home, so no card asks for it or offers it.
-  const leftHome = new Set(allBundles.filter((b) => b.home === "person_home" && !homeChoice.bring(b.id)).map((b) => b.id));
+  // Unticked under "Otthonról hozzák": stays at home, so no card asks for it or offers it. The
+  // cards don't decide what's needed: a thing on the event's gear list is still asked for ("Lemarad").
+  const leftHome = new Set(
+    allBundles.filter((b) => b.home === "person_home" && !homeChoice.bring(b.id) && !homeChoice.byDefault(b.id, { listOnly: true })).map((b) => b.id),
+  );
   const gearMoves = active.filter((s) => carriesGear(s));
   const firstGear = gearMoves[0] ?? null;
   const moveSteps = timeline.steps.filter((s) => s.kind === "move");
@@ -398,7 +402,7 @@ export async function loadEvent(id: string) {
           step.moveType === "gather"
             ? allBundles
                 .filter((b) => b.home === "person_home" && b.homePersonId && riderIds.has(b.homePersonId) && !contents.byItem.has(b.id))
-                .map((b) => ({ bundleId: b.id, name: b.name, owner: nameOf(b.homePersonId!), bring: homeChoice.bring(b.id), needed: homeChoice.byDefault(b.id) }))
+                .map((b) => ({ bundleId: b.id, name: b.name, owner: nameOf(b.homePersonId!), bring: homeChoice.bring(b.id), needed: homeChoice.hasList ? homeChoice.byDefault(b.id) : null }))
                 .sort((x, y) => x.owner.localeCompare(y.owner, "hu") || x.name.localeCompare(y.name, "hu"))
             : step.moveType === "disperse"
               ? [...riderIds]

@@ -1105,7 +1105,8 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
                     <Package className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
                     <span className={cn("min-w-0 truncate", !x.bring && "text-muted-foreground line-through")}>{x.name}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">· {x.owner}</span>
-                    {!x.needed && <span className="ml-auto shrink-0 text-xs text-muted-foreground">nem kell</span>}
+                    {x.needed === false && <span className="ml-auto shrink-0 text-xs text-muted-foreground">nem kell</span>}
+                    {x.needed && !x.bring && <span className="ml-auto shrink-0 text-xs font-medium text-amber-700 dark:text-amber-400">kell a koncerten</span>}
                   </label>
                 </li>
               ))}
