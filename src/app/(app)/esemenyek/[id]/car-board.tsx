@@ -53,6 +53,8 @@ type Move =
   | { kind: "setStop"; seatId: string; stop: "none" | "home" | "enroute"; stopAddress?: string | null }
   /** a car's people in order: the first drives */
   | { kind: "arrange"; eventCarId: string; personIds: string[]; people?: Record<string, Person> }
+  /** someone's thing kept at home: brought or left at home */
+  | { kind: "bringHome"; bundleId: string; bring: boolean }
   /** their own way on this move: a way of travelling, their own car, or none ("") */
   | { kind: "ownWay"; personId: string; how: string }
   | { kind: "many"; moves: Move[] };
@@ -103,6 +105,8 @@ function moveOf(f: Record<string, string>): Move | null {
       return { kind: "many", moves: f.bundleIds.split(",").map((bundleId) => ({ kind: "bundle", bundleId, to: f.eventCarId })) };
     case "setOwnWay":
       return { kind: "ownWay", personId: f.personId, how: f.how };
+    case "bringHome":
+      return { kind: "bringHome", bundleId: f.bundleId, bring: f.bring === "1" };
     default:
       return null;
   }
@@ -111,6 +115,9 @@ function moveOf(f: Record<string, string>): Move | null {
 /** Optimistic version of the server's board operations (times are refreshed by the server). */
 function applyMove(board: Board, m: Move): Board {
   if (m.kind === "many") return m.moves.reduce(applyMove, board);
+  if (m.kind === "bringHome") {
+    return { ...board, cars: board.cars.map((c) => ({ ...c, carry: c.carry.map((x) => (x.bundleId === m.bundleId ? { ...x, bring: m.bring } : x)) })) };
+  }
   if (m.kind === "ownWay") {
     // At once: into the box of that way (or their own car); the time follows from the server.
     const [what, carId] = m.how.split(":");
@@ -124,7 +131,6 @@ function applyMove(board: Board, m: Move): Board {
     if (what === "car") {
       const info = person.ownCars?.find((c) => c.carId === carId);
       const placeholder: BoardCar = {
-        ...(cars[0] ?? ({} as BoardCar)),
         eventCarId: `tmp-own-${m.personId}`,
         carId,
         plate: info?.plate ?? null,
@@ -365,6 +371,12 @@ function MirrorSwitch({ board, own }: { board: Board; own: boolean }) {
 /** Ways to get there on your own (no "car without a plate": that's a registered car or nothing). */
 const OWN_WAYS: TravelMode[] = ["WALK", "BICYCLE", "TRANSIT"];
 
+/** Seats still free once the packed cucc takes what doesn't fit in the boot. */
+function freeSeats(car: BoardCar, people: number) {
+  const free = cargoInfo(car, car.bundles.map((b) => b.size), people).maxPeople - people;
+  return free > 0 ? `még ${free} hely` : "nincs több hely";
+}
+
 /**
  * A person not in a car yet (or going their own way here): hold the card for a popup.
  * Közös úton: into one of this move's cars, or with their own car (others can get in).
@@ -466,7 +478,7 @@ function PersonSetup({ board, person }: { board: Board; person: PoolPerson }) {
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className={cn("w-fit rounded px-1.5 font-semibold tracking-wide", c.plate && "font-mono", a.soft, a.text)}>{c.name}</span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {c.driver ? `${c.driver.name} vezet · ${n}/${c.seats} hely` : "nincs sofőr – ő vezetne"}
+                          {c.driver ? `${c.driver.name} vezet · ${freeSeats(c, n)}` : "nincs sofőr – ő vezetne"}
                         </span>
                       </span>
                     </button>
@@ -1078,15 +1090,42 @@ function CarCard({ car, board }: { car: BoardCar; board: Board }) {
           <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
             {board.moveType === "gather" ? "Otthonról hozzák" : "Hazaviszik"}
           </span>
-          <ul className="flex flex-wrap gap-1.5">
-            {car.carry.map((x) => (
-              <li key={`${x.owner}-${x.name}`} className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-sm dark:border-amber-900 dark:bg-amber-950/30">
-                <Package className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
-                {x.name}
-                <span className="text-xs text-muted-foreground">· {x.owner}</span>
-              </li>
-            ))}
-          </ul>
+          {board.moveType === "gather" ? (
+            // Tick what comes along; the rest stays at home. Ticked by default: what the concert needs.
+            <ul className="flex flex-col">
+              {car.carry.map((x) => (
+                <li key={x.bundleId}>
+                  <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-1 text-sm hover:bg-muted/60" data-testid="bring-home">
+                    <input
+                      type="checkbox"
+                      className="size-5 shrink-0 accent-amber-600"
+                      checked={x.bring}
+                      onChange={(e) => run?.({ op: "bringHome", stepId, bundleId: x.bundleId, bring: e.target.checked ? "1" : "0" })}
+                    />
+                    <Package className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                    <span className={cn("min-w-0 truncate", !x.bring && "text-muted-foreground line-through")}>{x.name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">· {x.owner}</span>
+                    {!x.needed && <span className="ml-auto shrink-0 text-xs text-muted-foreground">nem kell</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {car.carry.map((x) => (
+                <li
+                  key={`${x.owner}-${x.name}`}
+                  className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-sm dark:border-amber-900 dark:bg-amber-950/30"
+                  title={`${x.name} · ${x.owner}`}
+                >
+                  <Package className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                  {/* A long name is cut with "…" rather than widening the card. */}
+                  <span className="min-w-0 truncate">{x.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">· {x.owner}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {gear && (
@@ -1402,7 +1441,7 @@ export function MoveBoard({
         {pending ? "Mentés, menetidők számolása…" : ""}
       </p>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {board.cars.map((c) => (
           <CarCard key={c.eventCarId} car={c} board={board} />
         ))}

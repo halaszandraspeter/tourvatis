@@ -4,11 +4,11 @@ import { db, schema } from "@/db";
 import type { BundleSize, SeatStop } from "@/db/schema";
 import { accentKey, type AccentKey } from "./colors";
 import { loadCarColors } from "./car-colors";
-import { directSide, homeTime, statusFinder, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
+import { directSide, homeTime, ownWaysOf, statusFinder, leaveTime, movePlans, scheduleVehicle, type PersonMovePlan, type VehicleSchedule } from "./moves";
 import { loadVehicles, startPoint } from "./recompute";
 import { getSettings } from "./settings";
 import { activeSteps, carriesGear, computeTimeline, outboundMove, returnMove, stepLabel, type ComputedStep, type MovePlace, type MoveType } from "./timeline";
-import { gearContents, locationNamer, projectedLocations } from "./gear-server";
+import { gearContents, homeGearChoice, locationNamer, projectedLocations } from "./gear-server";
 import { duplicateItems, insideAny } from "./gear-tree";
 import type { TravelMode } from "./labels";
 import { sameLoc, type Loc } from "./gear";
@@ -93,7 +93,11 @@ export type BoardCar = {
   /** hint: where it has to come from when that is not simply the practice room. warn: needs a move. */
   bundles: (BoardBundle & { hint?: string | null; warn?: boolean })[];
   /** Gyülekezés / Hazaindulás: riders' home belongings in this car (read-only) */
-  carry: { name: string; owner: string }[];
+  /**
+   * Gyülekezés: every rider's things kept at home, brought or left at home (a checkbox each);
+   * Hazaindulás: what they take home (bring is always true there).
+   */
+  carry: { bundleId: string; name: string; owner: string; bring: boolean; needed: boolean }[];
   schedule: VehicleSchedule;
   routeNote: string | null;
 };
@@ -156,7 +160,7 @@ export async function loadEvent(id: string) {
     .leftJoin(schema.venue, eq(schema.event.venueId, schema.venue.id))
     .where(eq(schema.event.id, id));
   if (!row) return null;
-  const [steps, attendeeRows, settings, { cars, seats, vehicles }, allCars, allBundles, eventBundles, projected, nameLoc, needRows, colors, personMoves, contents] =
+  const [steps, attendeeRows, settings, { cars, seats, vehicles }, allCars, allBundles, eventBundles, projected, nameLoc, needRows, colors, personMoves, contents, homeChoice] =
     await Promise.all([
       db.select().from(schema.eventStep).where(eq(schema.eventStep.eventId, id)).orderBy(asc(schema.eventStep.sort)),
       db
@@ -194,6 +198,7 @@ export async function loadEvent(id: string) {
       loadCarColors(),
       db.select().from(schema.personMove).where(eq(schema.personMove.eventId, id)),
       gearContents(),
+      homeGearChoice(id),
     ]);
   const timeline = computeTimeline(row.event, steps, settings);
   const [start, previous, next] = await Promise.all([
@@ -238,7 +243,9 @@ export async function loadEvent(id: string) {
   /** with the team / on their own way / not counted on, per move (see moves.ts) */
   const statusOf = statusFinder(
     timeline.steps,
-    attending.map((a) => ({ personId: a.person.id, thereStepId: a.ep.thereStepId, backStepId: a.ep.backStepId })),
+    attending.map((a) =>
+      ownWaysOf({ personId: a.person.id, thereStepId: a.ep.thereStepId, backStepId: a.ep.backStepId, mode: a.ep.travelMode ?? a.person.travelMode }, vehicles),
+    ),
     vehicles,
   );
   const travelOf = (stepId: string, pid: string) => personMoves.find((m) => m.stepId === stepId && m.personId === pid);
@@ -305,7 +312,7 @@ export async function loadEvent(id: string) {
   /** Things someone keeps at home that take part in this event. */
   const eventGearIds = new Set(eventBundles.map((b) => b.bundleId));
   const homeThingsOf = (personId: string) =>
-    allBundles.filter((b) => b.home === "person_home" && b.homePersonId === personId && eventGearIds.has(b.id)).map((b) => b.name);
+    allBundles.filter((b) => b.home === "person_home" && b.homePersonId === personId && eventGearIds.has(b.id)).map((b) => ({ id: b.id, name: b.name }));
 
   // Gear packed into someone's own car after the concert goes home with them: later moves don't count on it.
   const goneHomeBy = (step: ComputedStep) => {
@@ -387,9 +394,14 @@ export async function loadEvent(id: string) {
         // Gyülekezés: belongings riders bring from home; Hazaindulás: what they take home.
         carry:
           step.moveType === "gather"
-            ? here.filter((b) => b.eventCarId === c.id).map((b) => ({ name: bundleById.get(b.bundleId)?.name ?? "?", owner: nameOf(bundleById.get(b.bundleId)?.homePersonId ?? "") }))
+            ? allBundles
+                .filter((b) => b.home === "person_home" && b.homePersonId && riderIds.has(b.homePersonId) && !contents.byItem.has(b.id))
+                .map((b) => ({ bundleId: b.id, name: b.name, owner: nameOf(b.homePersonId!), bring: homeChoice.bring(b.id), needed: homeChoice.byDefault(b.id) }))
+                .sort((x, y) => x.owner.localeCompare(y.owner, "hu") || x.name.localeCompare(y.name, "hu"))
             : step.moveType === "disperse"
-              ? [...riderIds].filter(Boolean).flatMap((pid) => homeThingsOf(pid!).map((name) => ({ name, owner: nameOf(pid!) })))
+              ? [...riderIds]
+                  .filter(Boolean)
+                  .flatMap((pid) => homeThingsOf(pid!).map((t) => ({ bundleId: t.id, name: t.name, owner: nameOf(pid!), bring: true, needed: true })))
               : [],
         schedule,
         routeNote: c.routeNote,

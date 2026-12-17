@@ -315,6 +315,25 @@ export const eventNeed = pgTable(
   (t) => [uniqueIndex("event_need_idx").on(t.eventId, t.bundleId)],
 );
 
+/**
+ * Someone's things kept at home: brought to this event or left at home ("Otthonról hozzák").
+ * Without a row: brought when the event needs it (or has no gear list).
+ */
+export const eventHomeGear = pgTable(
+  "event_home_gear",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    bundleId: uuid("bundle_id")
+      .notNull()
+      .references(() => bundle.id, { onDelete: "cascade" }),
+    bring: boolean().notNull(),
+  },
+  (t) => [uniqueIndex("event_home_gear_idx").on(t.eventId, t.bundleId)],
+);
+
 /** A vehicle on one move of an event: a registered car, or (carId null) the driver's own unregistered car. */
 export const eventCar = pgTable(
   "event_car",

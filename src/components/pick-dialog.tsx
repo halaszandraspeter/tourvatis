@@ -207,8 +207,9 @@ export function GearCard({ item, gear, on, onToggle }: { item: PickItem; gear: P
         {inside.length > 0 && (
           <span className="flex flex-wrap gap-1.5 border-t bg-muted/30 px-3 py-2">
             {inside.map(({ item: it, count }) => (
-              <span key={it.name} className="inline-flex items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-sm">
-                <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="sm" className="rounded-full" /> {it.name}
+              <span key={it.name} className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border bg-background py-1 pr-3.5 pl-1 text-sm">
+                <Avatar kind="bundle" name={it.name} pictureId={it.pictureId} size="sm" className="shrink-0 rounded-full" />
+                <span className="min-w-0 truncate">{it.name}</span>
                 {count > 1 && (
                   <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300" aria-label={`${count} darab`}>
                     {count} db

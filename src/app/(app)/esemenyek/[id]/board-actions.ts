@@ -48,6 +48,8 @@ const Op = z.discriminatedUnion("op", [
   /** several passengers / several pieces of gear into one car at once (comma-separated ids) */
   z.object({ op: z.literal("placePeople"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
   z.object({ op: z.literal("placeBundles"), stepId: z.uuid(), eventCarId: z.uuid(), bundleIds: ids }),
+  /** someone's thing kept at home: brought to this event ("1") or left at home ("0") */
+  z.object({ op: z.literal("bringHome"), stepId: z.uuid(), bundleId: z.uuid(), bring: z.enum(["1", "0"]) }),
   /** follow the move it is copied from (copies it now) or stop following it (keeps what's on it) */
   z.object({ op: z.literal("mirror"), stepId: z.uuid(), on: z.enum(["1", "0"]) }),
   z.object({ op: z.literal("clearMove"), stepId: z.uuid() }),
@@ -125,8 +127,8 @@ async function clearOwnWay(eventId: string, personId: string, side: "there" | "b
 }
 
 /** A change of one person's way (not of the card's cars): recompute and log, the card stays mirrored. */
-async function finishPersonOnly(eventId: string, summary: string) {
-  await recomputeEvent(eventId);
+async function finishPersonOnly(eventId: string, summary: string, opts: { routes?: boolean } = {}) {
+  await recomputeEvent(eventId, opts);
   const [ev] = await db.select({ title: schema.event.title }).from(schema.event).where(eq(schema.event.id, eventId));
   await logChange("event", eventId, `${ev?.title ?? ""} · ${summary}`);
   revalidatePath(`/esemenyek/${eventId}`);
@@ -213,6 +215,24 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
   let touchedCar: string | null = null;
 
   switch (op.op) {
+    case "bringHome": {
+      const bring = op.bring === "1";
+      await db
+        .insert(schema.eventHomeGear)
+        .values({ eventId, bundleId: op.bundleId, bring })
+        .onConflictDoUpdate({ target: [schema.eventHomeGear.eventId, schema.eventHomeGear.bundleId], set: { bring } });
+      if (!bring) {
+        // Left at home: off every car of this event (Gyülekezés is rebuilt by the recompute).
+        await db.delete(schema.eventBundle).where(and(eq(schema.eventBundle.eventId, eventId), eq(schema.eventBundle.bundleId, op.bundleId)));
+      } else {
+        // Brought: into the car its owner rides in on the first trip with gear.
+        const cars = await db.select({ id: schema.eventCar.id }).from(schema.eventCar).where(eq(schema.eventCar.eventId, eventId));
+        for (const c of cars) await autoAssignForCar(eventId, c.id);
+      }
+      const [b] = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, op.bundleId));
+      // Only the packing changes: no new routes.
+      return finishPersonOnly(eventId, `${b?.name ?? "cucc"}: ${bring ? "jön" : "otthon marad"}`, { routes: false });
+    }
     case "setOrigin": {
       const address = op.address || null;
       const located = op.lat != null && op.lng != null && !Number.isNaN(op.lat) && !Number.isNaN(op.lng);
@@ -255,6 +275,10 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
           .select()
           .from(schema.eventPerson)
           .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
+        // Their own car here goes too, even if the way was set elsewhere.
+        await db
+          .delete(schema.eventCar)
+          .where(and(eq(schema.eventCar.stepId, stepId), eq(schema.eventCar.driverId, op.personId), eq(schema.eventCar.ownWay, true)));
         if ((side === "there" ? ep?.thereStepId : ep?.backStepId) === stepId) await clearOwnWay(eventId, op.personId, side);
         return finishPersonOnly(eventId, `${name}: még nincs eldöntve`);
       }
@@ -271,7 +295,8 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
         .update(schema.eventPerson)
         .set({
           ...(side === "there" ? { thereStepId: stepId } : { backStepId: stepId }),
-          ...(what === "car" ? {} : { travelMode: what as (typeof travelModes)[number] }),
+          // By car: the way lasts as long as their car is on that move (see ownWaysOf).
+          travelMode: what === "car" ? "DRIVE" : (what as (typeof travelModes)[number]),
         })
         .where(and(eq(schema.eventPerson.eventId, eventId), eq(schema.eventPerson.personId, op.personId)));
       if (what === "car") {

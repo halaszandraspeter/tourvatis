@@ -106,6 +106,20 @@ export function statusFinder(
   };
 }
 
+/**
+ * Someone's own ways as they really are: one by car needs their own car on that move (without it,
+ * e.g. once the car was taken off, the way isn't set up any more).
+ */
+export function ownWaysOf(
+  p: { personId: string; thereStepId: string | null; backStepId: string | null; mode: string | null },
+  vehicles: Pick<PlanVehicle, "stepId" | "driverId" | "ownWay">[],
+) {
+  const byCar = p.mode === "DRIVE" || p.mode === "TWO_WHEELER";
+  const real = (stepId: string | null) =>
+    stepId && (!byCar || vehicles.some((v) => v.ownWay && v.driverId === p.personId && v.stepId === stepId)) ? stepId : null;
+  return { personId: p.personId, thereStepId: real(p.thereStepId), backStepId: real(p.backStepId) };
+}
+
 /** Own way before the concert: when they have to be at the move's destination. */
 export function ownDeadline(step: ComputedStep, arrivalBufferMin: number) {
   const at = step.moveType === "gather" ? step.start : (step.end ?? step.start);

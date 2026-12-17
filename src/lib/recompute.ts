@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bandMoveMinutes, directSide, gatherDeadline, ownDeadline, statusFinder, type PlanVehicle } from "./moves";
+import { bandMoveMinutes, directSide, gatherDeadline, ownDeadline, ownWaysOf, statusFinder, type PlanVehicle } from "./moves";
 import { computeRoute, routingEnabled, type LatLng, type RouteRequest, type RouteResult } from "./routes";
 import { getSettings } from "./settings";
 import { activeSteps, computeTimeline, type ComputedStep, type MovePlace } from "./timeline";
@@ -221,7 +221,9 @@ export async function recomputeEvent(eventId: string, opts: { force?: boolean; r
   //    (any move), and everyone going their own way on a move.
   const statusOf = statusFinder(
     timeline,
-    coming.map((a) => ({ personId: a.person.id, thereStepId: a.ep.thereStepId, backStepId: a.ep.backStepId })),
+    coming.map((a) =>
+      ownWaysOf({ personId: a.person.id, thereStepId: a.ep.thereStepId, backStepId: a.ep.backStepId, mode: a.ep.travelMode ?? a.person.travelMode }, vehicles),
+    ),
     vehicles,
   );
   const personMoves: { stepId: string; personId: string; travelMin: number | null; travelNote: string | null }[] = [];

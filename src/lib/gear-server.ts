@@ -47,6 +47,23 @@ export async function moveAssignments(eventId: string) {
 }
 
 /**
+ * Whether someone's thing kept at home comes to this event: as chosen on the card
+ * ("Otthonról hozzák"), else when the gear list needs it (or a container holding a needed item),
+ * or always without a gear list.
+ */
+export async function homeGearChoice(eventId: string) {
+  const [needs, choices, contents] = await Promise.all([
+    db.select({ bundleId: schema.eventNeed.bundleId }).from(schema.eventNeed).where(eq(schema.eventNeed.eventId, eventId)),
+    db.select().from(schema.eventHomeGear).where(eq(schema.eventHomeGear.eventId, eventId)),
+    gearContents(),
+  ]);
+  const needed = new Set(needs.map((n) => n.bundleId));
+  const chosen = new Map(choices.map((c) => [c.bundleId, c.bring]));
+  const byDefault = (id: string) => !needed.size || needed.has(id) || (contents.byContainer.get(id) ?? []).some((i) => needed.has(i));
+  return { bring: (id: string) => chosen.get(id) ?? byDefault(id), byDefault, contents };
+}
+
+/**
  * Gyülekezés: each car carries the belongings its riders keep at home (they load them when they
  * get in). Kept as the gathering step's gear rows, rebuilt from the seats on every recompute.
  * With a gear list only listed things come along; things inside a container travel with it.
@@ -54,7 +71,7 @@ export async function moveAssignments(eventId: string) {
 export async function syncGatherHomeGear(eventId: string, steps: { id: string; moveType: string | null; skipReason: unknown }[]) {
   const gatherIds = steps.filter((s) => s.moveType === "gather").map((s) => s.id);
   if (!gatherIds.length) return;
-  const [cars, seats, homeGear, needs, contents] = await Promise.all([
+  const [cars, seats, homeGear, { bring, contents }] = await Promise.all([
     db.select().from(schema.eventCar).where(inArray(schema.eventCar.stepId, gatherIds)),
     db
       .select({ eventCarId: schema.eventSeat.eventCarId, personId: schema.eventSeat.personId })
@@ -65,19 +82,15 @@ export async function syncGatherHomeGear(eventId: string, steps: { id: string; m
       .select({ id: schema.bundle.id, personId: schema.bundle.homePersonId })
       .from(schema.bundle)
       .where(eq(schema.bundle.home, "person_home")),
-    db.select({ bundleId: schema.eventNeed.bundleId }).from(schema.eventNeed).where(eq(schema.eventNeed.eventId, eventId)),
-    gearContents(),
+    homeGearChoice(eventId),
   ]);
-  const needed = new Set(needs.map((n) => n.bundleId));
-  const wanted = (id: string) =>
-    !needed.size || needed.has(id) || (contents.byContainer.get(id) ?? []).some((i) => needed.has(i));
   const rows: { eventId: string; stepId: string; bundleId: string; eventCarId: string }[] = [];
   for (const c of cars) {
     const riders = new Set([c.driverId, ...seats.filter((x) => x.eventCarId === c.id).map((x) => x.personId)].filter(Boolean) as string[]);
     for (const b of homeGear) {
       if (!b.personId || !riders.has(b.personId)) continue;
       if (contents.byItem.has(b.id)) continue; // travels inside its container
-      if (wanted(b.id)) rows.push({ eventId, stepId: c.stepId, bundleId: b.id, eventCarId: c.id });
+      if (bring(b.id)) rows.push({ eventId, stepId: c.stepId, bundleId: b.id, eventCarId: c.id });
     }
   }
   await db.delete(schema.eventBundle).where(inArray(schema.eventBundle.stepId, gatherIds));
@@ -132,10 +145,10 @@ export async function autoAssignForCar(eventId: string, eventCarId: string) {
   if (!first || first.id !== ec.stepId) return [];
   const seats = await db.select({ personId: schema.eventSeat.personId }).from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, eventCarId));
   const riders = new Set([ec.driverId, ...seats.map((s) => s.personId)].filter(Boolean) as string[]);
-  const [{ locs }, assigned, contents] = await Promise.all([
+  const [{ locs }, assigned, { bring, contents }] = await Promise.all([
     projectedLocations(eventId),
     db.select({ bundleId: schema.eventBundle.bundleId }).from(schema.eventBundle).where(eq(schema.eventBundle.stepId, ec.stepId)),
-    gearContents(),
+    homeGearChoice(eventId),
   ]);
   const taken = new Set(assigned.map((a) => a.bundleId));
   const add: string[] = [];
@@ -143,7 +156,8 @@ export async function autoAssignForCar(eventId: string, eventCarId: string) {
     if (taken.has(bundleId)) continue;
     // Items inside a container travel with it; only one left in a car on its own is picked up here.
     if (contents.byItem.has(bundleId) && loc.type !== "car") continue;
-    if (sameLoc(loc, { type: "car", carId: ec.carId }) || (loc.type === "person_home" && riders.has(loc.personId))) add.push(bundleId);
+    // From a rider's home: only what comes to this event (see homeGearChoice).
+    if (sameLoc(loc, { type: "car", carId: ec.carId }) || (loc.type === "person_home" && riders.has(loc.personId) && bring(bundleId))) add.push(bundleId);
   }
   if (add.length) {
     await db
