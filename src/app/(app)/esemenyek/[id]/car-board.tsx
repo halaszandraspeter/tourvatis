@@ -1165,12 +1165,17 @@ export function MoveBoard({
       {board.sourceLabel && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {own ? `Saját beosztás („${board.sourceLabel}” alapján indult).` : `„${board.sourceLabel}” alapján, tükrözve – amíg itt nem módosítasz, követi a változásait.`}
-          <OpForm fields={{ op: "copySource", stepId: board.stepId }}>
-            <Button type="submit" variant="outline" size="sm">Újra „{board.sourceLabel}” alapján</Button>
-          </OpForm>
-          <OpForm fields={{ op: "clearMove", stepId: board.stepId }}>
-            <Button type="submit" variant="outline" size="sm">Újrakezdés üresen</Button>
-          </OpForm>
+          {/* Only when they would change something. */}
+          {!board.sameAsSource && (
+            <OpForm fields={{ op: "copySource", stepId: board.stepId }}>
+              <Button type="submit" variant="outline" size="sm" data-testid="copy-source">Újra „{board.sourceLabel}” alapján</Button>
+            </OpForm>
+          )}
+          {!board.empty && (
+            <OpForm fields={{ op: "clearMove", stepId: board.stepId }}>
+              <Button type="submit" variant="outline" size="sm" data-testid="clear-move">Újrakezdés üresen</Button>
+            </OpForm>
+          )}
         </div>
       )}
       {board.warnings.length > 0 && (

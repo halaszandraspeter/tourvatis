@@ -88,6 +88,10 @@ export type Board = {
   /** false: still a copy of `sourceLabel`, follows it until opened or edited */
   own: boolean;
   sourceLabel: string | null;
+  /** the cars, riders and gear are what a fresh copy of `sourceLabel` would give */
+  sameAsSource: boolean;
+  /** no cars at all (so no riders or gear either) */
+  empty: boolean;
   cars: BoardCar[];
   /** gather / disperse: people travelling on their own; band: people not in a car yet */
   poolPeople: PoolPerson[];
@@ -402,6 +406,9 @@ export async function loadEvent(id: string) {
       toLabel: toName(step),
       own: steps.find((s) => s.id === step.id)!.manifestOwn || !src,
       sourceLabel: src ? src.label : null,
+      // A move still following its source is that copy; edited ones are compared below.
+      sameAsSource: Boolean(src) && !steps.find((s) => s.id === step.id)!.manifestOwn,
+      empty: boardCars.length === 0,
       cars: boardCars,
       setsMode,
       poolPeople: pool.map((a) => {
@@ -477,6 +484,21 @@ export async function loadEvent(id: string) {
     const src = sourceMove(steps, b.stepId);
     const from = src && boards.find((x) => x.stepId === src.id);
     if (!from) continue;
+    // Same cars, same people in each, same gear (when both carry gear): copying again changes nothing.
+    const shape = (x: Board, withGear: boolean) =>
+      x.cars
+        .map((c) =>
+          [
+            c.carId ?? `driver:${c.driver?.personId ?? ""}`,
+            c.driver?.personId ?? "",
+            c.passengers.map((p) => p.personId).sort().join(","),
+            withGear ? c.bundles.map((g) => g.bundleId).sort().join(",") : "",
+          ].join("|"),
+        )
+        .sort()
+        .join(";");
+    const withGear = b.gear && from.gear;
+    b.sameAsSource = shape(b, withGear) === shape(from, withGear);
     const peopleIn = (x: Board) => new Set(x.cars.flatMap((c) => [c.driver?.personId, ...c.passengers.map((p) => p.personId)]).filter(Boolean) as string[]);
     const there = peopleIn(from);
     const back = peopleIn(b);
