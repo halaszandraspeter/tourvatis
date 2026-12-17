@@ -170,7 +170,6 @@ export const template = pgTable("template", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
   endMode: endMode("end_mode").notNull().default("return"),
-  notes: text(),
   ...timestamps,
 });
 
@@ -193,7 +192,6 @@ export const templateStep = pgTable("template_step", {
 export const gearTemplate = pgTable("gear_template", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
-  notes: text(),
   ...timestamps,
 });
 
