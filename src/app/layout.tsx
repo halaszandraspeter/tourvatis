@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 // viewport-fit=cover: the page runs under the phone's bars, and the fixed header / tab bar pad
 // themselves with the safe-area insets. Without it, mobile browsers fill the strip below a
 // fixed bottom bar themselves when their toolbar collapses (a black band that grows the tab bar).
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", colorScheme: "dark", themeColor: "#0a0a0a" };
+// resizes-content: the on-screen keyboard shrinks the shell, so the focused field stays visible.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content", colorScheme: "dark", themeColor: "#0a0a0a" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

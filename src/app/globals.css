@@ -129,4 +129,10 @@
   html {
     @apply font-sans;
   }
+  /* App pages scroll inside the shell, never the document (see (app)/layout.tsx). */
+  html:has(.app-shell),
+  html:has(.app-shell) body {
+    height: 100%;
+    overflow: hidden;
+  }
 }

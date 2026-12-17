@@ -124,12 +124,14 @@ export function useDialog() {
     const d = ref.current;
     if (!d || d.open) return;
     // Opening must never move the page underneath (some phones scroll to the dialog's place).
-    const y = window.scrollY;
+    const box = document.querySelector<HTMLElement>("[data-scroller]") ?? document.documentElement;
+    const y = box.scrollTop;
+    const keep = () => {
+      if (box.scrollTop !== y) box.scrollTo({ top: y, behavior: "instant" });
+    };
     d.showModal();
-    if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
-    requestAnimationFrame(() => {
-      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: "instant" });
-    });
+    keep();
+    requestAnimationFrame(keep);
     const e: Entry = {
       closeSilently: () => {
         entry.current = null;
