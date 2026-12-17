@@ -42,13 +42,14 @@ export const insideAny = (itemId: string, ids: Set<string>, contents: Contents) 
   (contents.byItem.get(itemId) ?? []).some((c) => ids.has(c));
 
 /**
- * A container's items for display: identical ones (same name, and no picture or the same
- * picture) become one entry with how many there are. Keeps the first one's place and data.
+ * A container's items for display: ones with the same name (ignoring case and spaces) become
+ * one entry with how many there are, shown with the first one's picture. (Pictures can't be
+ * compared: each upload is stored as its own copy, even of the same photo.)
  */
-export function groupSame<T extends { name: string; pictureId?: string | null }>(items: T[]): { item: T; count: number }[] {
+export function groupSame<T extends { name: string }>(items: T[]): { item: T; count: number }[] {
   const groups = new Map<string, { item: T; count: number }>();
   for (const it of items) {
-    const key = `${it.name.trim().toLocaleLowerCase("hu")}\u0000${it.pictureId ?? ""}`;
+    const key = it.name.trim().replace(/\s+/g, " ").toLocaleLowerCase("hu");
     const g = groups.get(key);
     if (g) g.count++;
     else groups.set(key, { item: it, count: 1 });

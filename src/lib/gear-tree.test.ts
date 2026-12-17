@@ -52,18 +52,18 @@ describe("splitAddress", () => {
 });
 
 describe("groupSame", () => {
-  it("merges items with the same name and no / the same picture", () => {
+  it("merges items with the same name, keeping the first one's picture", () => {
     const g = groupSame([
+      { name: "SM57", pictureId: "a" },
       { name: "XLR kábel", pictureId: null },
-      { name: "Gitár", pictureId: "a" },
-      { name: "xlr kábel ", pictureId: null },
-      { name: "Gitár", pictureId: "b" },
-      { name: "Gitár", pictureId: "a" },
+      { name: "sm57 ", pictureId: "b" },
+      { name: "XLR  kábel", pictureId: null },
+      { name: "Gitár", pictureId: null },
     ]);
     expect(g.map((x) => [x.item.name, x.item.pictureId, x.count])).toEqual([
+      ["SM57", "a", 2],
       ["XLR kábel", null, 2],
-      ["Gitár", "a", 2],
-      ["Gitár", "b", 1],
+      ["Gitár", null, 1],
     ]);
   });
 });
