@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { logChange, requireAuth } from "@/lib/session";
 import { recomputeEvent } from "@/lib/recompute";
 import { stopLabel, travelModeLabel, travelModes } from "@/lib/labels";
-import { copyMove, removePersonFromMove, sourceMove } from "@/lib/board";
+import { copyMove, fillEmptyDrivers, removePersonFromMove, sourceMove } from "@/lib/board";
 import { autoAssignForCar } from "@/lib/gear-server";
 import { moveType } from "@/lib/timeline";
 
@@ -31,6 +31,8 @@ const Op = z.discriminatedUnion("op", [
     eventCarId: optId,
     role: z.enum(["driver", "passenger"]).default("passenger"),
   }),
+  /** A car's people in order (comma-separated ids): the first drives, the rest ride in this order. */
+  z.object({ op: z.literal("arrangeCar"), stepId: z.uuid(), eventCarId: z.uuid(), personIds: ids }),
   z.object({ op: z.literal("setStop"), seatId: z.uuid(), stop: z.enum(["none", "home", "enroute"]) }),
   z.object({ op: z.literal("placeBundle"), stepId: z.uuid(), bundleId: z.uuid(), eventCarId: optId }),
   /** several passengers / several pieces of gear into one car at once (comma-separated ids) */
@@ -207,6 +209,34 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
       if (joined) summary += " · résztvevő lett";
       break;
     }
+    case "arrangeCar": {
+      const r = await carRow(op.eventCarId);
+      if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
+      touchedCar = op.eventCarId;
+      const order = [...new Set(op.personIds)];
+      const [driverId, ...riders] = order;
+      const seats = await db.select().from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, op.eventCarId));
+      const joinedNames: string[] = [];
+      // Newcomers leave their old car (or the pool) first.
+      for (const pid of order) {
+        if (pid === r.ec.driverId || seats.some((s) => s.personId === pid)) continue;
+        await removePersonFromMove(stepId, pid);
+        if (await ensureAttending(eventId, pid)) joinedNames.push(await nameOf(pid));
+      }
+      await db.update(schema.eventCar).set({ driverId }).where(eq(schema.eventCar.id, op.eventCarId));
+      // Seats: the driver has none; riders keep theirs (and their pick-up choice), in the new order.
+      const stop = kind === "band" ? ("none" as const) : ("home" as const);
+      for (const s of seats) if (!riders.includes(s.personId)) await db.delete(schema.eventSeat).where(eq(schema.eventSeat.id, s.id));
+      for (const [i, pid] of riders.entries()) {
+        const seat = seats.find((s) => s.personId === pid);
+        if (seat) await db.update(schema.eventSeat).set({ sort: i }).where(eq(schema.eventSeat.id, seat.id));
+        else await db.insert(schema.eventSeat).values({ eventCarId: op.eventCarId, personId: pid, stop, sort: i });
+      }
+      const names = await Promise.all(order.map(nameOf));
+      summary = `${r.name}: ${names[0]} vezet${names.length > 1 ? `, utasok: ${names.slice(1).join(", ")}` : ""}`;
+      if (joinedNames.length) summary += ` · résztvevő lett: ${joinedNames.join(", ")}`;
+      break;
+    }
     case "placePeople": {
       const r = await carRow(op.eventCarId);
       if (!r || r.ec.stepId !== stepId) return { error: "Ismeretlen autó" };
@@ -273,6 +303,8 @@ export async function boardAction(fd: FormData): Promise<{ error?: string }> {
     }
   }
 
+  // The first person in a car drives: a car that lost its driver gets its first passenger.
+  await fillEmptyDrivers(stepId);
   // Any change makes the move its own: it no longer follows the move it was copied from.
   if (!step.manifestOwn) await db.update(schema.eventStep).set({ manifestOwn: true }).where(eq(schema.eventStep.id, stepId));
   if (touchedCar) {

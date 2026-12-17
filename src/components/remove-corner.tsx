@@ -1,9 +1,30 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { X } from "lucide-react";
 import { ConfirmDialog } from "@/components/modal";
 import { useDialog } from "@/components/use-dialog";
+
+/**
+ * The corner X itself, without asking (for removals that are easy to undo, e.g. someone out of a
+ * car). Pass type="submit" inside a form.
+ */
+export function CornerX({ label, className, ...props }: { label: string } & ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      {...props}
+      className={
+        "absolute top-0 right-0 flex size-11 items-center justify-center rounded-bl-xl border-b border-l bg-muted/70 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:opacity-50" +
+        (className ? ` ${className}` : "")
+      }
+    >
+      <X className="size-5" />
+    </button>
+  );
+}
 
 /**
  * Remove button as a tab in a card's top-right corner (square outer corner, clipped by the
@@ -33,16 +54,7 @@ export function RemoveCorner({
   const { open, close } = dialog;
   return (
     <>
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        onClick={open}
-        className="absolute top-0 right-0 flex size-11 items-center justify-center rounded-bl-xl border-b border-l bg-muted/70 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:opacity-50"
-      >
-        <X className="size-5" />
-      </button>
+      <CornerX label={label} disabled={disabled} onClick={open} />
       <ConfirmDialog
         dialog={dialog}
         title={title}

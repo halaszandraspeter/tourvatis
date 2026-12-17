@@ -13,7 +13,8 @@ export const roleLabel = {
 
 export type TravelMode = keyof typeof travelModeLabel;
 export type Role = keyof typeof roleLabel;
-export const travelModes = Object.keys(travelModeLabel) as TravelMode[];
+/** The choices (Google Maps routing modes we use). TWO_WHEELER ("Motor") stays labelled only for old data. */
+export const travelModes = ["DRIVE", "TRANSIT", "BICYCLE", "WALK"] as const satisfies readonly TravelMode[];
 export const roles = Object.keys(roleLabel) as Role[];
 
 export const stepKindLabel = {

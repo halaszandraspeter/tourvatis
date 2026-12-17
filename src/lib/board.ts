@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { carriesGear, moveType } from "./timeline";
 
@@ -16,6 +16,23 @@ export async function removePersonFromMove(stepId: string, personId: string) {
       .set({ driverId: null })
       .where(and(inArray(schema.eventCar.id, ids), eq(schema.eventCar.driverId, personId))),
   ]);
+}
+
+/**
+ * The first person in a car's list drives: a car left without a driver (its driver taken out or
+ * moved) gets its first passenger as driver.
+ */
+export async function fillEmptyDrivers(stepId: string) {
+  const empty = await db
+    .select({ id: schema.eventCar.id })
+    .from(schema.eventCar)
+    .where(and(eq(schema.eventCar.stepId, stepId), isNull(schema.eventCar.driverId)));
+  for (const c of empty) {
+    const [first] = await db.select().from(schema.eventSeat).where(eq(schema.eventSeat.eventCarId, c.id)).orderBy(asc(schema.eventSeat.sort)).limit(1);
+    if (!first) continue;
+    await db.delete(schema.eventSeat).where(eq(schema.eventSeat.id, first.id));
+    await db.update(schema.eventCar).set({ driverId: first.personId }).where(eq(schema.eventCar.id, c.id));
+  }
 }
 
 /** Take someone out of every vehicle of an event (e.g. they are not coming). */
