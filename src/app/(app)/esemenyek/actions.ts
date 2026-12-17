@@ -72,7 +72,7 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
   // Without a timeline template the day is just the show; steps can be added on the event page.
   const tSteps = templateId
     ? await db.select().from(schema.templateStep).where(eq(schema.templateStep.templateId, templateId)).orderBy(asc(schema.templateStep.sort))
-    : [{ kind: "show" as const, label: "Koncert", durationMin: 60, bufferMin: 0, sort: 0, moveFrom: null, moveTo: null, cargo: null }];
+    : [{ kind: "show" as const, label: "Koncert", durationMin: 60, sort: 0, moveFrom: null, moveTo: null, cargo: null }];
   const needs = gearTemplateId
     ? await db.select({ bundleId: schema.gearTemplateBundle.bundleId }).from(schema.gearTemplateBundle).where(eq(schema.gearTemplateBundle.templateId, gearTemplateId))
     : previousEventId
@@ -104,7 +104,6 @@ export async function createEvent(_prev: ActionResult, fd: FormData): Promise<Ac
         kind: s.kind,
         label: s.label,
         durationMin: s.durationMin,
-        bufferMin: s.bufferMin,
         sort: s.sort,
         moveFrom: s.moveFrom,
         moveTo: s.moveTo,
@@ -442,7 +441,6 @@ export async function addStep(_prev: ActionResult, fd: FormData): Promise<Action
           moveFrom,
           moveTo,
           cargo: homes ? ("people" as const) : ("both" as const),
-          bufferMin: homes ? 0 : 15,
           ...(custom && placeAddress ? { placeAddress, placeLat, placeLng } : {}),
         }
       : {}),

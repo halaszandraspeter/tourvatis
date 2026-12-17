@@ -9,7 +9,6 @@ const step = (kind: StepKind, durationMin: number, extra: Partial<StepInput> = {
   kind,
   label: kind,
   durationMin,
-  bufferMin: 0,
   pinnedAt: null,
   skipped: false,
   ...extra,
@@ -27,23 +26,26 @@ const event = (extra: Partial<EventInput> = {}): EventInput => ({
 const times = (t: ReturnType<typeof computeTimeline>) =>
   t.steps.map((s) => `${stepLabel(s)} ${s.start ? formatTime(s.start) : "-"}`);
 
+/** The settings' travel buffer used by the standard day. */
+const BUF = { driveBufferMin: 15 };
+
 const standard = () => [
   move("Gyülekezés", "homes", "practice_room", 15),
   pack(30),
-  move("Oda", "practice_room", "venue", 60, { bufferMin: 15 }),
+  move("Oda", "practice_room", "venue", 60),
   pack(30),
   step("soundcheck", 45),
   step("custom", 60),
   step("show", 60),
   pack(30),
-  move("Vissza", "venue", "practice_room", 60, { bufferMin: 15 }),
+  move("Vissza", "venue", "practice_room", 60),
   pack(30),
   move("Hazaindulás", "practice_room", "homes", 0),
 ];
 
 describe("computeTimeline", () => {
   it("chains backwards and forwards from the show start", () => {
-    const t = computeTimeline(event(), standard());
+    const t = computeTimeline(event(), standard(), BUF);
     expect(times(t)).toEqual([
       "Gyülekezés 15:45",
       "Bepakolás 16:00",
@@ -68,11 +70,11 @@ describe("computeTimeline", () => {
   });
 
   it("uses computed travel time plus buffer, rounded up to 5 minutes (band moves only)", () => {
-    const t = computeTimeline(event(), [move("Oda", "practice_room", "venue", 999, { bufferMin: 10, computedMin: 47 }), step("show", 60)]);
+    const t = computeTimeline(event(), [move("Oda", "practice_room", "venue", 999, { computedMin: 47 }), step("show", 60)], { driveBufferMin: 10 });
     expect(t.steps[0].effectiveMin).toBe(60); // 47 + 10 = 57 → 60
     expect(t.steps[0].driveComputed).toBe(true);
     expect(formatTime(t.steps[0].start!)).toBe("19:00");
-    const homes = computeTimeline(event(), [move("Gyülekezés", "homes", "practice_room", 15, { bufferMin: 10, computedMin: 99 }), step("show", 60)]);
+    const homes = computeTimeline(event(), [move("Gyülekezés", "homes", "practice_room", 15, { computedMin: 99 }), step("show", 60)], { driveBufferMin: 10 });
     expect(homes.steps[0].effectiveMin).toBe(15);
   });
 
@@ -109,7 +111,7 @@ describe("computeTimeline", () => {
   it("skips manual, preload and continue steps without consuming time", () => {
     const steps = standard();
     steps[5].skipped = true; // custom
-    const t = computeTimeline(event({ preloadStart: at("2026-12-19T19:00"), preloadDurationMin: 45, endMode: "continue" }), steps);
+    const t = computeTimeline(event({ preloadStart: at("2026-12-19T19:00"), preloadDurationMin: 45, endMode: "continue" }), steps, BUF);
     const r = t.steps.map((s) => s.skipReason);
     expect(r).toEqual([null, "preload", null, null, null, "manual", null, null, "continue", "continue", "continue"]);
     expect(formatTime(t.steps[4].start!)).toBe("19:15"); // soundcheck
@@ -145,10 +147,10 @@ describe("time helpers", () => {
 
 describe("chained start", () => {
   it("skips getting there and packing when the day starts away from the practice room", () => {
-    const t = computeTimeline(event({ startMode: "previous_event" }), standard());
+    const t = computeTimeline(event({ startMode: "previous_event" }), standard(), BUF);
     expect(t.steps.slice(0, 2).map((s) => s.skipReason)).toEqual(["chained", "chained"]);
     expect(times(t)[2]).toBe("Oda 16:30");
-    const normal = computeTimeline(event({ startMode: "practice_room" }), standard());
+    const normal = computeTimeline(event({ startMode: "practice_room" }), standard(), BUF);
     expect(normal.steps[1].skipReason).toBeNull();
   });
 });
@@ -163,9 +165,8 @@ describe("normalizeTime", () => {
 });
 
 describe("global settings", () => {
-  it("use the settings' travel buffer and gathering length instead of the step's own", () => {
-    const steps = standard().map((s) => (s.kind === "move" ? { ...s, bufferMin: 0 } : s));
-    const t = computeTimeline(event(), steps, { driveBufferMin: 10, gatherMin: 10 });
+  it("use the settings' travel buffer and gathering length", () => {
+    const t = computeTimeline(event(), standard(), { driveBufferMin: 10, gatherMin: 10 });
     const oda = t.steps.find((s) => s.label === "Oda")!;
     expect(oda.effectiveMin).toBe(70);
     expect(oda.bufferUsed).toBe(10);
@@ -176,7 +177,7 @@ describe("global settings", () => {
   });
 
   it("fall back to the step's own values without settings", () => {
-    const t = computeTimeline(event(), standard());
+    const t = computeTimeline(event(), standard(), BUF);
     expect(t.steps.find((s) => s.label === "Oda")!.bufferUsed).toBe(15);
     expect(t.steps.find((s) => s.label === "Gyülekezés")!.effectiveMin).toBe(15);
   });

@@ -22,7 +22,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/sablonok/
         template={template}
         note="A változás csak az ezután létrehozott eseményekre hat, a meglévők saját másolatot használnak."
         gatherMin={settings.gatherMin}
-        steps={steps.map(({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }) => ({ kind, label, durationMin, bufferMin, moveFrom, moveTo, cargo }))}
+        steps={steps.map(({ kind, label, durationMin, moveFrom, moveTo, cargo }) => ({ kind, label, durationMin, moveFrom, moveTo, cargo }))}
       footer={<DeleteButton action={deleteTemplate} id={template.id} name={template.name} redirectTo="/sablonok" />} />
     </div>
   );

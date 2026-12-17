@@ -182,8 +182,6 @@ export const templateStep = pgTable("template_step", {
   label: text().notNull(),
   /** For moves between fixed places: fallback estimate until computed from the Routes API. */
   durationMin: integer("duration_min").notNull().default(0),
-  /** Moves only: added on top of the computed drive time. */
-  bufferMin: integer("buffer_min").notNull().default(0),
   ...moveFields(),
   sort: integer().notNull().default(0),
 });
@@ -273,7 +271,6 @@ export const eventStep = pgTable("event_step", {
   kind: stepKind().notNull(),
   label: text().notNull(),
   durationMin: integer("duration_min").notNull().default(0),
-  bufferMin: integer("buffer_min").notNull().default(0),
   pinnedAt: timestamp("pinned_at", { withTimezone: true }),
   skipped: boolean().notNull().default(false),
   ...moveFields(),
@@ -416,7 +413,6 @@ export const bundleMove = pgTable("bundle_move", {
 export const routeCache = pgTable("route_cache", {
   key: text().primaryKey(),
   durationSec: integer("duration_sec"),
-  distanceM: integer("distance_m"),
   /** JSON: { legsSec: number[], order: number[] | null } */
   extra: text(),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),

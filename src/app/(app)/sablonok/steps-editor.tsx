@@ -18,8 +18,8 @@ let nextKey = 0;
 const withKey = (s: EditorStep): Row => ({ ...s, key: nextKey++ });
 
 /** Getting there and going home: always people only, timed from the settings and mirrored. */
-const GATHER: EditorStep = { kind: "move", label: "Gyülekezés", durationMin: 10, bufferMin: 0, moveFrom: "homes", moveTo: "practice_room", cargo: "people" };
-const DISPERSE: EditorStep = { kind: "move", label: "Hazaindulás", durationMin: 0, bufferMin: 0, moveFrom: "practice_room", moveTo: "homes", cargo: "people" };
+const GATHER: EditorStep = { kind: "move", label: "Gyülekezés", durationMin: 10, moveFrom: "homes", moveTo: "practice_room", cargo: "people" };
+const DISPERSE: EditorStep = { kind: "move", label: "Hazaindulás", durationMin: 0, moveFrom: "practice_room", moveTo: "homes", cargo: "people" };
 const isGather = (s: EditorStep | undefined) => !!s && s.kind === "move" && moveType(s) === "gather";
 const isDisperse = (s: EditorStep | undefined) => !!s && s.kind === "move" && moveType(s) === "disperse";
 
@@ -62,7 +62,6 @@ export function StepsEditor({ initial, gatherMin }: { initial: EditorStep[]; gat
       label: labelOf(r),
       // Travel time is computed from the map; this is only the fallback estimate.
       durationMin: r.kind === "move" && isBandMove(r) ? 60 : r.durationMin,
-      bufferMin: 0,
       moveFrom: r.kind === "move" ? (r.moveFrom ?? "practice_room") : null,
       moveTo: r.kind === "move" ? (r.moveTo ?? "venue") : null,
       cargo: r.kind === "move" ? (r.cargo ?? "both") : null,
@@ -184,7 +183,7 @@ export function StepsEditor({ initial, gatherMin }: { initial: EditorStep[]; gat
         type="button"
         variant="outline"
         className="self-start"
-        onClick={() => setRows((rs) => [...rs, withKey({ kind: "custom", label: "Új lépés", durationMin: 15, bufferMin: 0 })])}
+        onClick={() => setRows((rs) => [...rs, withKey({ kind: "custom", label: "Új lépés", durationMin: 15 })])}
       >
         <Plus /> Lépés hozzáadása
       </Button>

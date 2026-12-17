@@ -17,7 +17,6 @@ export type StepInput = {
   kind: StepKind;
   label: string;
   durationMin: number;
-  bufferMin: number;
   pinnedAt: Date | null;
   skipped: boolean;
   moveFrom?: MovePlace | null;
@@ -62,7 +61,7 @@ export type ComputedStep = StepInput & {
 
 /** Global settings that apply to every event (Beállítások). */
 export type TimelineOptions = {
-  /** Buffer added to every band move's travel time. Falls back to the step's own buffer. */
+  /** Buffer added to every band move's travel time (none when not given). */
   driveBufferMin?: number;
   /** Length of the gathering at the practice room. Falls back to the step's own duration. */
   gatherMin?: number;
@@ -136,7 +135,7 @@ function effectiveDuration(step: StepInput, opts: TimelineOptions): { min: numbe
   const own = Math.max(0, moveType(step) === "gather" ? (opts.gatherMin ?? step.durationMin) : step.durationMin);
   if (!isBandMove(step)) return { min: own, base: own, buffer: 0, computed: false };
   const base = Math.max(0, step.computedMin ?? own);
-  const buffer = Math.max(0, opts.driveBufferMin ?? step.bufferMin);
+  const buffer = Math.max(0, opts.driveBufferMin ?? 0);
   return { min: ceilTo5(base + buffer), base, buffer, computed: step.computedMin != null };
 }
 

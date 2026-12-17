@@ -5,7 +5,7 @@ import { formatTime, parseLocalDateTime } from "./time";
 
 const at = (s: string) => parseLocalDateTime(s)!;
 const step = (id: string, kind: StepKind, durationMin: number, extra: Partial<StepInput> = {}): StepInput => ({
-  id, kind, label: "Pakolás", durationMin, bufferMin: 0, pinnedAt: null, skipped: false, ...extra,
+  id, kind, label: "Pakolás", durationMin, pinnedAt: null, skipped: false, ...extra,
 });
 const day = (opts: { endMode?: "return" | "continue"; preload?: boolean; skipUnload?: boolean } = {}) =>
   computeTimeline(

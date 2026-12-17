@@ -172,7 +172,6 @@ export async function computeRoute(r: RouteRequest, opts: { force?: boolean } = 
   const row = {
     key,
     durationSec: result ? result.minutes * 60 : null,
-    distanceM: result ? Math.round(result.distanceKm * 1000) : null,
     extra: JSON.stringify(result),
     fetchedAt: new Date(),
   };
