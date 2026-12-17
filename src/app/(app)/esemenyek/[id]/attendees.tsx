@@ -35,7 +35,7 @@ export function AttendeeList({
   const google = hasGoogleKey();
   return (
     <section className="mt-6">
-      <SectionTitle icon={Users} color="indigo" className="mb-1">Ki mikor indul, ki mikor ér haza</SectionTitle>
+      <SectionTitle icon={Users} color="indigo" size="lg" className="mb-2">Emberek</SectionTitle>
       <ul className="flex flex-col gap-1.5">
         {attendees.map((a) => {
           const Icon = modeIcon[a.mode];

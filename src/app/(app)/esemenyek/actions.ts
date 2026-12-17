@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ActionResult } from "@/components/form";
@@ -526,6 +526,12 @@ export async function needAction(fd: FormData) {
     if (!b) return;
     await db.insert(schema.eventNeed).values({ eventId, bundleId }).onConflictDoNothing();
     await logChange("event", eventId, `${ev.title}: kell ${b.name}`);
+  } else if (op === "addMany") {
+    const ids = String(fd.get("bundleIds") ?? "").split(",").filter(isUuid);
+    if (!ids.length) return;
+    const names = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(inArray(schema.bundle.id, ids));
+    await db.insert(schema.eventNeed).values(ids.map((id) => ({ eventId, bundleId: id }))).onConflictDoNothing();
+    await logChange("event", eventId, `${ev.title}: kell ${names.map((n) => n.name).join(", ")}`);
   } else if (op === "remove" && isUuid(bundleId)) {
     const [b] = await db.select({ name: schema.bundle.name }).from(schema.bundle).where(eq(schema.bundle.id, bundleId));
     await db.delete(schema.eventNeed).where(and(eq(schema.eventNeed.eventId, eventId), eq(schema.eventNeed.bundleId, bundleId)));

@@ -2,10 +2,12 @@
 
 import { SectionTitle } from "@/components/section-title";
 import { useTransition } from "react";
-import { AlertTriangle, CheckCircle2, Circle, Package } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, Package, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/modal";
+import { useDialog } from "@/components/use-dialog";
+import { AddNeed, type Addable, type GearTemplateChoice } from "./add-need";
 import { GearPicture } from "@/components/gear-picture";
 import { RemoveCorner } from "@/components/remove-corner";
-import { NativeSelect } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { BundleSize } from "@/db/schema";
 import { ACCENTS, type AccentKey } from "@/lib/colors";
@@ -35,8 +37,8 @@ export function GearList({
 }: {
   eventId: string;
   needs: Need[];
-  addable: { id: string; name: string }[];
-  templates: { id: string; name: string }[];
+  addable: Addable[];
+  templates: GearTemplateChoice[];
   hasGearMove: boolean;
   /** items the list brings more than once */
   duplicates?: { name: string; sources: string[] }[];
@@ -49,24 +51,66 @@ export function GearList({
     start(() => needAction(fd));
   };
   const packed = needs.filter((n) => n.carPlate || n.broughtBy).length;
+  const clearDialog = useDialog();
 
   return (
     <section className="mt-6" data-testid="gear-list">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <SectionTitle icon={Package} color="amber">Szükséges cuccok</SectionTitle>
+      {/* Title, how much is packed, then the list's actions on the right. */}
+      <div className="mb-2 flex items-center gap-1.5 sm:gap-2">
+        <SectionTitle icon={Package} color="amber" size="lg">Szükséges cuccok</SectionTitle>
         {needs.length > 0 && (
           <span
             className={cn(
-              "rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
+              "shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums sm:px-2",
               packed === needs.length
                 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                 : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
             )}
+            data-testid="need-count"
           >
-            {packed}/{needs.length} beosztva
+            {packed}/{needs.length}
+            <span className="max-sm:sr-only"> beosztva</span>
           </span>
         )}
         {pending && <span className="text-xs text-muted-foreground">Mentés…</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+          {needs.length > 0 && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                className="text-red-600 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400"
+                onClick={clearDialog.open}
+                aria-label="Lista törlése"
+                title="Lista törlése"
+                data-testid="need-clear"
+              >
+                <Trash2 />
+              </Button>
+              <ConfirmDialog
+                dialog={clearDialog}
+                title="Törlöd a listát?"
+                confirmLabel="Igen, törlöm"
+                destructive
+                testId="need-clear-confirm"
+                onConfirm={() => {
+                  clearDialog.close();
+                  run({ op: "clear" });
+                }}
+              >
+                <p>Biztosan törlöd a szükséges cuccok listáját?</p>
+                <p className="mt-2 text-muted-foreground">A cuccok megmaradnak; lista nélkül a beosztásnál minden cucc megjelenik.</p>
+              </ConfirmDialog>
+            </>
+          )}
+          <AddNeed
+            addable={addable}
+            templates={templates}
+            onTemplate={(id) => run({ op: "template", gearTemplateId: id })}
+            onGear={(ids) => run({ op: "addMany", bundleIds: ids.join(",") })}
+          />
+        </div>
       </div>
       {duplicates.length > 0 && (
         <div role="alert" data-testid="need-duplicates" className="mb-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
@@ -78,12 +122,12 @@ export function GearList({
       )}
       {!hasGearMove && (
         <p className="mb-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200" data-testid="no-gear-move">
-          A menetrendben nincs olyan utazás, ami cuccot visz, ezért nincs hova beosztani. Adj hozzá egy „Utazás” lépést (cucc vagy mindkettő).
+          A menetrendben nincs olyan utazás, ami cuccot visz, ezért nincs hova beosztani. A Menetrend szerkesztésében adj hozzá egy utazást, ami nem otthonról indul és nem haza megy (pl. Próbaterem → Helyszín).
         </p>
       )}
       {needs.length === 0 ? (
         <p className="mb-2 text-sm text-muted-foreground">
-          Nincs cucc lista, ezért minden cucc megjelenik a beosztásnál. Válassz sablont vagy adj hozzá cuccokat, ha csak a szükségeseket akarod látni.
+          Nincs cucc lista, ezért minden cucc megjelenik a beosztásnál. A + gombbal adhatsz hozzá sablont vagy cuccokat, ha csak a szükségeseket akarod látni.
         </p>
       ) : (
         <ul className="mb-2 flex flex-col gap-2">
@@ -126,39 +170,6 @@ export function GearList({
           })}
         </ul>
       )}
-      <div className="flex flex-wrap gap-2">
-        {addable.length > 0 && (
-          <NativeSelect
-            aria-label="Cucc hozzáadása a listához"
-            value=""
-            onChange={(e) => e.currentTarget.value && run({ op: "add", bundleId: e.currentTarget.value })}
-            className="w-auto min-w-40"
-          >
-            <option value="">+ cucc a listára</option>
-            {addable.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </NativeSelect>
-        )}
-        {templates.length > 0 && (
-          <NativeSelect
-            aria-label="Cucc sablon hozzáadása"
-            value=""
-            onChange={(e) => e.currentTarget.value && run({ op: "template", gearTemplateId: e.currentTarget.value })}
-            className="w-auto min-w-40"
-          >
-            <option value="">+ sablon hozzáadása</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </NativeSelect>
-        )}
-        {needs.length > 0 && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => confirm("Törlöd a cucc listát? Utána minden cucc megjelenik.") && run({ op: "clear" })}>
-            Lista törlése
-          </Button>
-        )}
-      </div>
     </section>
   );
 }

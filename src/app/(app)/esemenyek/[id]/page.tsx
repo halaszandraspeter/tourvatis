@@ -3,7 +3,7 @@ import { Clock, History } from "lucide-react";
 import { SectionTitle } from "@/components/section-title";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { asc, count, eq } from "drizzle-orm";
 import { AlertTriangle, Check, ExternalLink, MapPin, Pencil, Phone, Plus, RefreshCw } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ChoiceSheet } from "@/components/choice-sheet";
@@ -27,6 +27,7 @@ import type { Board } from "@/lib/events";
 import type { TimelineWarning } from "@/lib/timeline";
 import { formatDateTime, formatDayLong, formatTime, now, toLocalInput } from "@/lib/time";
 import { requireMe } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import { deleteEvent, refreshRoutes, updateEventBasics } from "../actions";
 import { AttendeeList } from "./attendees";
 import { MoveBoard } from "./car-board";
@@ -63,8 +64,25 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
       .orderBy(asc(schema.person.role), asc(schema.person.name)),
     requireMe(),
     loadLog({ entityId: id, limit: 8 }),
-    db.select({ id: schema.bundle.id, name: schema.bundle.name }).from(schema.bundle).orderBy(asc(schema.bundle.name)),
-    db.select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name }).from(schema.gearTemplate).orderBy(asc(schema.gearTemplate.name)),
+    db
+      .select({
+        id: schema.bundle.id,
+        name: schema.bundle.name,
+        kind: schema.bundle.kind,
+        size: schema.bundle.size,
+        pictureId: schema.bundle.pictureId,
+        home: schema.bundle.home,
+        homePerson: schema.person.name,
+      })
+      .from(schema.bundle)
+      .leftJoin(schema.person, eq(schema.bundle.homePersonId, schema.person.id))
+      .orderBy(asc(schema.bundle.name)),
+    db
+      .select({ id: schema.gearTemplate.id, name: schema.gearTemplate.name, n: count(schema.gearTemplateBundle.bundleId) })
+      .from(schema.gearTemplate)
+      .leftJoin(schema.gearTemplateBundle, eq(schema.gearTemplateBundle.templateId, schema.gearTemplate.id))
+      .groupBy(schema.gearTemplate.id, schema.gearTemplate.name)
+      .orderBy(asc(schema.gearTemplate.name)),
   ]);
   const neededIds = new Set(needs.map((n) => n.bundleId));
   const attendeeIds = new Set(attendees.map((a) => a.person.id));
@@ -216,12 +234,13 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
         </div>
       )}
 
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <SectionTitle icon={Clock} color="sky">Menetrend</SectionTitle>
+      {/* Title left, actions right on one line; on phones the actions are icons only. */}
+      <div className="mb-2 flex items-center gap-2">
+        <SectionTitle icon={Clock} color="sky" size="lg">Menetrend</SectionTitle>
         <form action={refreshRoutes} className="ml-auto">
           <input type="hidden" name="id" value={event.id} />
-          <SubmitButton variant="outline">
-            <RefreshCw /> Menetidők frissítése
+          <SubmitButton variant="outline" label="Menetidők frissítése" className="max-sm:size-10 max-sm:min-w-0 max-sm:px-0">
+            <RefreshCw /> <span className="max-sm:sr-only">Menetidők frissítése</span>
           </SubmitButton>
         </form>
         {/* Toggles the run sheet between reading and editing (same button to go back). */}
@@ -229,19 +248,14 @@ export default async function EventPage({ params, searchParams }: PageProps<"/es
           href={editing ? `/esemenyek/${event.id}` : `/esemenyek/${event.id}?szerkesztes=1`}
           scroll={false}
           replace
-          className={buttonVariants({ variant: editing ? "default" : "outline" })}
+          className={cn(buttonVariants({ variant: editing ? "default" : "outline", size: "lg" }), "max-sm:size-10 max-sm:px-0")}
           aria-pressed={editing}
+          aria-label={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}
+          title={editing ? "Szerkesztés vége" : "Menetrend szerkesztése"}
           data-testid="timeline-edit-toggle"
         >
-          {editing ? (
-            <>
-              <Check /> Kész
-            </>
-          ) : (
-            <>
-              <Pencil /> Szerkesztés
-            </>
-          )}
+          {editing ? <Check /> : <Pencil />}
+          <span className="max-sm:sr-only">{editing ? "Kész" : "Szerkesztés"}</span>
         </Link>
       </div>
       <p className="mb-2 text-xs text-muted-foreground">

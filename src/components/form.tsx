@@ -53,10 +53,21 @@ export function ActionForm({
   );
 }
 
-export function SubmitButton({ children, variant }: { children: ReactNode; variant?: "default" | "destructive" | "outline" }) {
+export function SubmitButton({
+  children,
+  variant,
+  className,
+  label,
+}: {
+  children: ReactNode;
+  variant?: "default" | "destructive" | "outline";
+  className?: string;
+  /** accessible name, for a button that shows only an icon on some screens */
+  label?: string;
+}) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" variant={variant} disabled={pending} className="self-start min-w-28">
+    <Button type="submit" size="lg" variant={variant} disabled={pending} className={cn("self-start min-w-28", className)} aria-label={label} title={label}>
       {pending ? "…" : children}
     </Button>
   );
